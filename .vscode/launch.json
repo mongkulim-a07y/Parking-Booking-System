@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug Parking System",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "/build/ParkingSystemApp",
+      "args": [],
+      "stopAtEntry": false,
+      "cwd": "",
+      "environment": [],
+      "externalConsole": false,
+      "MIMode": "gdb"
+    }
+  ]
+}
