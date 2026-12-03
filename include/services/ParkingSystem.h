@@ -1,6 +1,86 @@
 #ifndef PARKINGSYSTEM_H
 #define PARKINGSYSTEM_H
 
-// TODO: Declare class and function prototypes
+#include <string>
+#include <ctime>
+#include "../ds/UserList.h"
+#include "../ds/LotList.h"
+#include "../ds/BookingList.h"
+#include "FileManager.h"
+
+using namespace std;
+
+// Coordinates the lists, enforces business rules, and exposes actions to the CLI menus.
+class ParkingSystem {
+private:
+    UserList users;
+    LotList lots;
+    BookingList bookings;
+    FileManager fileManager;
+    User* currentUser;          // points into users; nullptr when logged out
+
+    // Password security
+    static string generateSalt();
+    static string hashPassword(const string& password, const string& salt);
+
+    string nextUserId() const;
+    string nextBookingId() const;
+
+public:
+    static constexpr double OVERSTAY_MULTIPLIER = 1.5;   // penalty per overstay hour = hourly rate * 1.5
+    static constexpr double DEFAULT_HOURLY_RATE = 1.00;  // used by calculatePrice(int hours)
+    static constexpr double DEFAULT_DAILY_RATE = 15.00;
+    static constexpr double DEFAULT_WEEKLY_RATE = 80.00;
+
+    ParkingSystem();
+    ParkingSystem(string dataDir);
+
+    // Persistence
+    bool load();
+    bool save() const;
+
+    // Authentication & roles
+    bool registerUser(const string& username, const string& password, const string& role = "USER");
+    bool login(const string& username, const string& password);
+    void logout();
+    User* getCurrentUser() const;
+    bool resetPassword(const string& userId, const string& newPassword);
+
+    // Pricing (method overloading)
+    double calculatePrice(int hours) const;   // uses default rates
+    double calculatePrice(int hours, double hourlyRate, double dailyRate, double weeklyRate) const;
+
+    // Slot search (method overloading)
+    SlotNode* searchSlot(const string& slotId) const;
+    void searchSlot(const string& slotType, time_t startTime, int duration) const;   // lists free slots
+    void searchSlot(const string& lotId, const string& slotType) const;
+
+    // Bookings
+    bool isSlotAvailable(const string& slotId, time_t start, int durationHours,
+                         const string& excludeBookingId = "") const;
+    bool bookSlot(const string& lotId, const string& floorId, const string& slotId,
+                  const string& plateNumber, time_t startTime, int durationHours);
+    bool extendBooking(const string& bookingId, int extraHours);
+    bool updatePlate(const string& bookingId, const string& newPlate);
+    double cancelBooking(const string& bookingId);   // returns refund amount, -1 if not allowed
+    bool checkIn(const string& bookingId, time_t now);
+    double checkOut(const string& bookingId, time_t now);   // returns overstay penalty, -1 on failure
+    int purgeOldBookings();
+
+    // Admin: lots / floors / slots
+    bool addLot(const ParkingLot& lot);
+    bool removeLot(const string& lotId);      // blocked while active bookings exist
+    bool addFloor(const string& lotId, const Floor& floor);
+    bool addSlot(const string& lotId, const string& floorId, const Slot& slot);
+
+    // Admin: users & reports
+    bool removeUser(const string& userId);
+    void printSummaryReport() const;          // total bookings, revenue, bookings per lot
+
+    // List access for the CLI
+    UserList& getUsers();
+    LotList& getLots();
+    BookingList& getBookings();
+};
 
 #endif // PARKINGSYSTEM_H

@@ -8,18 +8,18 @@
       "args": [
         "-std=c++17",
         "-g",
-        "-I/include",
-        "/src/main.cpp",
-        "/src/models/*.cpp",
-        "/src/ds/*.cpp",
-        "/src/services/*.cpp",
+        "-Iinclude",
+        "src/main.cpp",
+        "src/models/*.cpp",
+        "src/ds/*.cpp",
+        "src/services/*.cpp",
         "-o",
-        "/build/ParkingSystemApp"
+        "build/ParkingSystemApp"
       ],
       "options": {
-        "cwd": ""
+        "cwd": "${workspaceFolder}"
       },
-      "problemMatcher": [""],
+      "problemMatcher": ["$gcc"],
       "group": {
         "kind": "build",
         "isDefault": true

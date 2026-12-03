@@ -17,6 +17,7 @@ private:
 public:
     // Constructors
     User();
+    User(string userId, string username, string role);
     User(string userId, string username, string passwordHash, string salt, string role);
 
     // Getters

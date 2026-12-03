@@ -17,6 +17,7 @@ struct SlotNode {
 class SlotList {
 private:
     SlotNode* head;
+    SlotNode* tail;
     int count;
 
 public:
@@ -24,18 +25,27 @@ public:
     SlotList();
     ~SlotList();
 
+    // Deep copy: Floor holds a SlotList, so copying a Floor must copy every node
+    // (otherwise two lists would delete the same nodes and crash).
+    SlotList(const SlotList& other);
+    SlotList& operator=(const SlotList& other);
+
     // 2. Core Operations
     void appendSlot(const Slot& slot);
-    SlotNode* findSlot(const string& slotId);
+    SlotNode* findSlot(const string& slotId) const;
+    bool removeSlot(const string& slotId);
     bool updateSlotStatus(const string& slotId, bool isAvailable);
+    void clear();
 
     // 3. Display & Utility Methods
     void displayAvailableSlots() const;
+    void displaySlotsByType(const string& slotType) const;
     void displayAllSlots() const;
 
     // 4. Getters
     SlotNode* getHead() const;
     int getCount() const;
+    bool isEmpty() const;
 };
 
 #endif // SLOTLIST_H

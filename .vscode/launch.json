@@ -5,13 +5,14 @@
       "name": "Debug Parking System",
       "type": "cppdbg",
       "request": "launch",
-      "program": "/build/ParkingSystemApp",
+      "program": "${workspaceFolder}/build/ParkingSystemApp",
       "args": [],
       "stopAtEntry": false,
-      "cwd": "",
+      "cwd": "${workspaceFolder}",
       "environment": [],
       "externalConsole": false,
-      "MIMode": "gdb"
+      "MIMode": "gdb",
+      "preLaunchTask": "C/C++: Build Parking System"
     }
   ]
 }
