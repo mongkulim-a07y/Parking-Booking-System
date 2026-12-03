@@ -30,6 +30,7 @@ private:
 
 public:
     static const int EARLY_CHECKIN_MINUTES = 15;
+    static constexpr double OVERSTAY_MULTIPLIER = 1.5;  // penalty per overstay hour = hourly rate * 1.5
 
     // Constructors
     Booking();

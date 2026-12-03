@@ -62,6 +62,7 @@ Create the `build/` folder first if it does not exist. Run the program from the 
 | `data/users.csv` | `userId,username,passwordHash,salt,role` |
 | `data/lots.csv` | One `LOT`, `FLOOR` or `SLOT` record per line |
 | `data/bookings.csv` | `bookingId,userId,lotId,floorId,slotId,plate,startTime,hours,price,status` |
+| `data/counters.txt` | Last booking number issued, so IDs are never reused after a purge (created automatically) |
 
 Example booking line:
 

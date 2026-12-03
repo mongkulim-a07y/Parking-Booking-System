@@ -18,6 +18,8 @@ private:
     BookingList bookings;
     FileManager fileManager;
     User* currentUser;          // points into users; nullptr when logged out
+    string dataDir;
+    int lastBookingNumber;      // highest booking number ever issued; never goes down, so IDs are never reused
 
     // Password security
     static string generateSalt();
@@ -26,8 +28,12 @@ private:
     string nextUserId() const;
     string nextBookingId() const;
 
+    // Booking ID counter, saved in <dataDir>/counters.txt so it survives purges and restarts
+    int highestBookingNumberInList() const;
+    bool loadBookingCounter();
+    bool saveBookingCounter() const;
+
 public:
-    static constexpr double OVERSTAY_MULTIPLIER = 1.5;   // penalty per overstay hour = hourly rate * 1.5
     static constexpr double DEFAULT_HOURLY_RATE = 1.00;  // used by calculatePrice(int hours)
     static constexpr double DEFAULT_DAILY_RATE = 15.00;
     static constexpr double DEFAULT_WEEKLY_RATE = 80.00;
