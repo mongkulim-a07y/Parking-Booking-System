@@ -24,6 +24,32 @@ void printMoney(double amount) {
     cout << "$" << fixed << setprecision(2) << amount;
 }
 
+const int MIN_PASSWORD_LENGTH = 6;
+
+bool isAdminUser(const User* user) {
+    return user != nullptr && user->isAdmin();
+}
+
+// Text saved to CSV must not be empty and must not contain a comma
+bool isValidText(const string& text) {
+    return !text.empty() && text.find(',') == string::npos;
+}
+
+bool isValidRole(const string& role) {
+    return role == "USER" || role == "ADMIN";
+}
+
+bool isValidSlotType(const string& type) {
+    return type == "STANDARD" || type == "COMPACT" || type == "EV" || type == "VIP";
+}
+
+// One more than the highest number after the prefix, e.g. prefix "U": U001, U002 -> "U003"
+string nextId(const string& prefix, int highest) {
+    ostringstream out;
+    out << prefix << setw(3) << setfill('0') << (highest + 1);
+    return out.str();
+}
+
 } // namespace
 
 // ===================== Constructors =====================
@@ -91,35 +117,91 @@ bool ParkingSystem::saveBookingCounter() const {
 
 string ParkingSystem::generateSalt() {
     // TODO (Bou Kolheng): return a random salt string
-    return "";
+    static bool seeded = false;
+    if (!seeded) {                  // seed the random generator only once
+        srand((unsigned)time(nullptr));
+        seeded = true;
+    }
+
+    const string chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    string salt = "";
+    for (int i = 0; i < 16; i++) {
+        salt += chars[rand() % chars.size()];
+    }
+    return salt;
 }
 
+// djb2 hash of (salt + password), repeated 1000 times to make guessing slower.
+// This is for coursework; real systems use a library such as bcrypt.
 string ParkingSystem::hashPassword(const string& password, const string& salt) {
     // TODO (Bou Kolheng): return hash of (salt + password)
-    (void)password;
-    (void)salt;
-    return "";
+    const int ROUNDS = 1000;
+    string text = salt + password;
+    unsigned long long hash = 5381;
+
+    for (int round = 0; round < ROUNDS; round++) {
+        for (size_t i = 0; i < text.size(); i++) {
+            hash = hash * 33 + (unsigned char)text[i];
+        }
+        // feed the previous result into the next round
+        ostringstream step;
+        step << hex << hash;
+        text = step.str() + salt + password;
+    }
+
+    ostringstream out;
+    out << hex << setw(16) << setfill('0') << hash;
+    return out.str();
 }
 
 string ParkingSystem::nextUserId() const {
     // TODO (Bou Kolheng): return the next free ID, e.g. "U004"
-    return "";
+    int highest = 0;
+    for (UserNode* cur = users.getHead(); cur != nullptr; cur = cur->next) {
+        string id = cur->data.getUserId();
+        if (id.size() > 1 && id[0] == 'U') {
+            int number = atoi(id.c_str() + 1);
+            if (number > highest) highest = number;
+        }
+    }
+    // Also check old bookings: a removed user's ID may still be on them. Reusing it would
+    // show that user's old bookings to the new account.
+    for (BookingNode* cur = bookings.getHead(); cur != nullptr; cur = cur->next) {
+        string id = cur->data.getUserId();
+        if (id.size() > 1 && id[0] == 'U') {
+            int number = atoi(id.c_str() + 1);
+            if (number > highest) highest = number;
+        }
+    }
+    return nextId("U", highest);
 }
 
 bool ParkingSystem::registerUser(const string& username, const string& password, const string& role) {
     // TODO (Bou Kolheng)
-    (void)username;
-    (void)password;
-    (void)role;
-    return false;
+    if (!isValidText(username)) return false;
+    if ((int)password.length() < MIN_PASSWORD_LENGTH) return false;
+    if (!isValidRole(role)) return false;
+    if (users.findByUsername(username) != nullptr) return false;    // username already taken
+
+    string salt = generateSalt();
+    string hash = hashPassword(password, salt);
+    users.insertUser(User(nextUserId(), username, hash, salt, role));
+
+    save();
+    return true;
 }
 
 bool ParkingSystem::login(const string& username, const string& password) {
     // TODO (Bou Kolheng): find user, compare hashPassword(password, salt) with stored hash,
     // then set currentUser = &node->data
-    (void)username;
-    (void)password;
-    return false;
+    UserNode* node = users.findByUsername(username);
+    if (node == nullptr) return false;
+
+    string hash = hashPassword(password, node->data.getSalt());
+    if (hash != node->data.getPasswordHash()) return false;
+
+    currentUser = &node->data;
+    return true;
 }
 
 void ParkingSystem::logout() {
@@ -130,11 +212,21 @@ User* ParkingSystem::getCurrentUser() const {
     return currentUser;
 }
 
+// Admin only. A new salt is made every time, so the old hash is useless.
 bool ParkingSystem::resetPassword(const string& userId, const string& newPassword) {
     // TODO (Bou Kolheng)
-    (void)userId;
-    (void)newPassword;
-    return false;
+    if (!isAdminUser(currentUser)) return false;
+    if ((int)newPassword.length() < MIN_PASSWORD_LENGTH) return false;
+
+    UserNode* node = users.findById(userId);
+    if (node == nullptr) return false;
+
+    string salt = generateSalt();
+    node->data.setSalt(salt);
+    node->data.setPasswordHash(hashPassword(newPassword, salt));
+
+    save();
+    return true;
 }
 
 // ===================== Pricing (method overloading) =====================
@@ -413,41 +505,204 @@ int ParkingSystem::purgeOldBookings() {
 
 bool ParkingSystem::addLot(const ParkingLot& lot) {
     // TODO (Bou Kolheng): reject duplicate lot ID, insert, save
-    (void)lot;
-    return false;
+    if (!isAdminUser(currentUser)) return false;
+    if (!isValidText(lot.getLotId()) || !isValidText(lot.getName()) || !isValidText(lot.getLocation())) {
+        return false;
+    }
+    if (lot.getHourlyRate() <= 0 || lot.getDailyRate() <= 0 || lot.getWeeklyRate() <= 0) return false;
+    if (lots.findLot(lot.getLotId()) != nullptr) return false;     // duplicate ID
+
+    lots.insertLot(lot);
+    save();
+    return true;
+}
+
+bool ParkingSystem::updateLot(const string& lotId, const string& name, const string& location,
+                              double hourlyRate, double dailyRate, double weeklyRate) {
+    // TODO (Bou Kolheng): find lot, call the validated setters, return false if any setter rejects, save
+    if (!isAdminUser(currentUser)) return false;
+
+    LotNode* node = lots.findLot(lotId);
+    if (node == nullptr) return false;
+
+    // Check everything first, so nothing changes if one value is bad
+    if (!isValidText(name) || !isValidText(location)) return false;
+    if (hourlyRate <= 0 || dailyRate <= 0 || weeklyRate <= 0) return false;
+
+    ParkingLot& lot = node->data;
+    lot.setName(name);
+    lot.setLocation(location);
+    lot.setHourlyRate(hourlyRate);
+    lot.setDailyRate(dailyRate);
+    lot.setWeeklyRate(weeklyRate);
+
+    save();
+    return true;
 }
 
 bool ParkingSystem::removeLot(const string& lotId) {
     // TODO (Bou Kolheng): block if bookings.hasActiveBookingsForLot(lotId), else remove and save
-    (void)lotId;
-    return false;
+    if (!isAdminUser(currentUser)) return false;
+    if (bookings.hasActiveBookingsForLot(lotId)) return false;     // deletion integrity
+    if (!lots.removeLot(lotId)) return false;
+
+    save();
+    return true;
 }
 
 bool ParkingSystem::addFloor(const string& lotId, const Floor& floor) {
     // TODO (Bou Kolheng)
-    (void)lotId;
-    (void)floor;
-    return false;
+    if (!isAdminUser(currentUser)) return false;
+    if (!isValidText(floor.getFloorId())) return false;
+
+    LotNode* lot = lots.findLot(lotId);
+    if (lot == nullptr) return false;
+
+    FloorList& floors = lot->data.getFloors();
+    if (floors.findFloor(floor.getFloorId()) != nullptr) return false;   // duplicate in this lot
+
+    floors.insertFloor(floor);
+    save();
+    return true;
+}
+
+bool ParkingSystem::removeFloor(const string& lotId, const string& floorId) {
+    // TODO (Bou Kolheng): block if bookings.hasActiveBookingsForFloor(lotId, floorId), else remove and save
+    if (!isAdminUser(currentUser)) return false;
+
+    LotNode* lot = lots.findLot(lotId);
+    if (lot == nullptr) return false;
+    if (bookings.hasActiveBookingsForFloor(lotId, floorId)) return false;
+    if (!lot->data.getFloors().removeFloor(floorId)) return false;
+
+    save();
+    return true;
 }
 
 bool ParkingSystem::addSlot(const string& lotId, const string& floorId, const Slot& slot) {
     // TODO (Bou Kolheng): reject if searchSlot(slot.getSlotId()) already exists (IDs must be unique)
-    (void)lotId;
-    (void)floorId;
-    (void)slot;
-    return false;
+    if (!isAdminUser(currentUser)) return false;
+    if (!isValidText(slot.getSlotId()) || !isValidSlotType(slot.getSlotType())) return false;
+    if (searchSlot(slot.getSlotId()) != nullptr) return false;     // ID used anywhere already
+
+    LotNode* lot = lots.findLot(lotId);
+    if (lot == nullptr) return false;
+    FloorNode* floor = lot->data.getFloors().findFloor(floorId);
+    if (floor == nullptr) return false;
+
+    floor->data.getSlots().appendSlot(slot);
+    save();
+    return true;
+}
+
+// isAvailable = false means "out of service": new bookings are blocked, existing bookings stay.
+bool ParkingSystem::updateSlot(const string& slotId, const string& slotType, bool isAvailable) {
+    // TODO (Bou Kolheng): searchSlot(slotId), check slotType is valid, set type + availability, save
+    if (!isAdminUser(currentUser)) return false;
+    if (!isValidSlotType(slotType)) return false;
+
+    SlotNode* node = searchSlot(slotId);
+    if (node == nullptr) return false;
+
+    node->data.setSlotType(slotType);
+    node->data.setIsAvailable(isAvailable);
+    save();
+    return true;
+}
+
+bool ParkingSystem::removeSlot(const string& lotId, const string& floorId, const string& slotId) {
+    // TODO (Bou Kolheng): block if bookings.hasActiveBookingsForSlot(slotId), else remove and save
+    if (!isAdminUser(currentUser)) return false;
+
+    LotNode* lot = lots.findLot(lotId);
+    if (lot == nullptr) return false;
+    FloorNode* floor = lot->data.getFloors().findFloor(floorId);
+    if (floor == nullptr) return false;
+    if (bookings.hasActiveBookingsForSlot(slotId)) return false;
+    if (!floor->data.getSlots().removeSlot(slotId)) return false;
+
+    save();
+    return true;
 }
 
 // ===================== Admin: users & reports (Bou Kolheng) =====================
 
+bool ParkingSystem::updateUser(const string& userId, const string& newUsername, const string& newRole) {
+    // TODO (Bou Kolheng): reject duplicate/empty username and invalid role; Admin cannot demote themself
+    if (!isAdminUser(currentUser)) return false;
+    if (!isValidText(newUsername) || !isValidRole(newRole)) return false;
+
+    UserNode* node = users.findById(userId);
+    if (node == nullptr) return false;
+
+    UserNode* sameName = users.findByUsername(newUsername);
+    if (sameName != nullptr && sameName != node) return false;    // another user has this name
+
+    if (&node->data == currentUser && newRole != "ADMIN") return false;  // would lock yourself out
+
+    node->data.setUsername(newUsername);
+    node->data.setRole(newRole);
+    save();
+    return true;
+}
+
 bool ParkingSystem::removeUser(const string& userId) {
     // TODO (Bou Kolheng)
-    (void)userId;
-    return false;
+    if (!isAdminUser(currentUser)) return false;
+    if (currentUser->getUserId() == userId) return false;   // currentUser would point to deleted memory
+
+    // Do not remove someone who still has a CONFIRMED or ACTIVE booking
+    for (BookingNode* cur = bookings.getHead(); cur != nullptr; cur = cur->next) {
+        const Booking& b = cur->data;
+        if (b.getUserId() == userId && (b.getStatus() == "CONFIRMED" || b.getStatus() == "ACTIVE")) {
+            return false;
+        }
+    }
+
+    if (!users.removeUser(userId)) return false;
+    save();
+    return true;
 }
 
 void ParkingSystem::printSummaryReport() const {
     // TODO (Bou Kolheng): total bookings, revenue, bookings per lot
+    int confirmed = 0, active = 0, completed = 0, cancelled = 0;
+    double revenue = 0.0;
+
+    for (BookingNode* cur = bookings.getHead(); cur != nullptr; cur = cur->next) {
+        const Booking& b = cur->data;
+        string status = b.getStatus();
+
+        if (status == "CONFIRMED") confirmed++;
+        else if (status == "ACTIVE") active++;
+        else if (status == "COMPLETED") completed++;
+        else if (status == "CANCELLED") cancelled++;
+
+        if (status != "CANCELLED") revenue += b.getTotalPrice();
+    }
+
+    cout << "========== SUMMARY REPORT ==========\n";
+    cout << "Total bookings : " << bookings.getCount() << "\n";
+    cout << "  Confirmed    : " << confirmed << "\n";
+    cout << "  Active       : " << active << "\n";
+    cout << "  Completed    : " << completed << "\n";
+    cout << "  Cancelled    : " << cancelled << "\n";
+    cout << "Total revenue  : ";
+    printMoney(revenue);
+    cout << "  (cancelled bookings not counted)\n";
+
+    cout << "\nBookings per lot:\n";
+    if (lots.isEmpty()) {
+        cout << "  No lots.\n";
+    }
+    for (LotNode* lot = lots.getHead(); lot != nullptr; lot = lot->next) {
+        int count = 0;
+        for (BookingNode* cur = bookings.getHead(); cur != nullptr; cur = cur->next) {
+            if (cur->data.getLotId() == lot->data.getLotId()) count++;
+        }
+        cout << "  " << lot->data.getLotId() << " (" << lot->data.getName() << "): " << count << "\n";
+    }
+    cout << "====================================\n";
 }
 
 // ===================== List access for the CLI =====================

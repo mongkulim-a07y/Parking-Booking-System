@@ -73,13 +73,21 @@ public:
     double checkOut(const string& bookingId, time_t now);   // returns overstay penalty, -1 on failure
     int purgeOldBookings();
 
-    // Admin: lots / floors / slots
+    // Admin: lots / floors / slots (all return false if not Admin or the input is invalid)
     bool addLot(const ParkingLot& lot);
+    bool updateLot(const string& lotId, const string& name, const string& location,
+                   double hourlyRate, double dailyRate, double weeklyRate);
     bool removeLot(const string& lotId);      // blocked while active bookings exist
+
     bool addFloor(const string& lotId, const Floor& floor);
+    bool removeFloor(const string& lotId, const string& floorId);   // blocked while active bookings exist
+
     bool addSlot(const string& lotId, const string& floorId, const Slot& slot);
+    bool updateSlot(const string& slotId, const string& slotType, bool isAvailable);
+    bool removeSlot(const string& lotId, const string& floorId, const string& slotId);   // blocked while active bookings exist
 
     // Admin: users & reports
+    bool updateUser(const string& userId, const string& newUsername, const string& newRole);
     bool removeUser(const string& userId);
     void printSummaryReport() const;          // total bookings, revenue, bookings per lot
 

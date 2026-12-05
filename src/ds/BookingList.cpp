@@ -146,6 +146,31 @@ bool BookingList::hasActiveBookingsForLot(const string& lotId) const {
     return false;
 }
 
+// Used before deleting a floor. Floor IDs may repeat in different lots (F1 in L01 and F1 in L02),
+// so both lotId and floorId must match.
+bool BookingList::hasActiveBookingsForFloor(const string& lotId, const string& floorId) const {
+    for (BookingNode* cur = head; cur != nullptr; cur = cur->next) {
+        const Booking& b = cur->data;
+        if (b.getLotId() == lotId && b.getFloorId() == floorId &&
+            (b.getStatus() == "CONFIRMED" || b.getStatus() == "ACTIVE")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Used before deleting a slot. Slot IDs are unique in the whole system.
+bool BookingList::hasActiveBookingsForSlot(const string& slotId) const {
+    for (BookingNode* cur = head; cur != nullptr; cur = cur->next) {
+        const Booking& b = cur->data;
+        if (b.getSlotId() == slotId &&
+            (b.getStatus() == "CONFIRMED" || b.getStatus() == "ACTIVE")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // ===================== Browsing =====================
 
 // Forward traversal: head -> tail (oldest first)

@@ -40,7 +40,10 @@ public:
     // True if any CONFIRMED/ACTIVE booking on slotId overlaps [start, end), ignoring excludeBookingId
     bool hasConflict(const string& slotId, time_t start, time_t end,
                      const string& excludeBookingId = "") const;
+    // Deletion integrity: used before an Admin removes a lot, floor or slot
     bool hasActiveBookingsForLot(const string& lotId) const;
+    bool hasActiveBookingsForFloor(const string& lotId, const string& floorId) const;
+    bool hasActiveBookingsForSlot(const string& slotId) const;
 
     // Browsing
     void displayOldestFirst() const;                        // head -> tail
