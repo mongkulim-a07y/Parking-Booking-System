@@ -1,12 +1,14 @@
-# Parking Booking System (CLI)
+# Parking Booking System
 
-A role-based parking booking system written in C++ with a command-line interface.
+A role-based parking booking system written in C++ with a command-line interface (CLI) and a Qt desktop interface (GUI).
 Users search and book parking slots; Admins manage lots, floors, slots, users and reports.
 All core data is stored in hand-written linked lists (no STL containers) and saved to CSV files.
 
 **Course:** Data Structure and Algorithms (C++) · **Instructor:** Mr. Bou Channa · **Class:** DS – G3
 
 ## Features
+
+These are the planned features; see [Status](#status) for what works today.
 
 - **Login & Register** for User and Admin roles, with per-user random salt and password hashing
 - **Parking lots, floors & slots:** Admin create/edit/delete, hourly/daily/weekly rates
@@ -36,11 +38,14 @@ ParkingBookingSystem/
 │   ├── models/      # User, ParkingLot, Floor, Slot, Booking
 │   └── services/    # FileManager (CSV I/O), ParkingSystem (business rules)
 ├── src/             # .cpp files, same layout as include/ + main.cpp
+├── gui/             # Qt Widgets app (main window, pop-up forms, CMakeLists.txt)
 ├── data/            # users.csv, lots.csv, bookings.csv
 └── .vscode/         # build task and debug config
 ```
 
 ## Build & Run
+
+### CLI
 
 Requires `g++` with C++17 (e.g. MinGW on Windows).
 
@@ -54,6 +59,18 @@ g++ -std=c++17 -Iinclude src/main.cpp src/models/*.cpp src/ds/*.cpp src/services
 ```
 
 Create the `build/` folder first if it does not exist. Run the program from the project folder so it can find `data/`.
+
+### GUI
+
+Requires Qt 6 with the Widgets module and CMake 3.16 or newer (tested with Qt 6.12.1, MinGW 64-bit).
+
+**Qt Creator:** open `gui/CMakeLists.txt`, choose the MinGW kit and press Run.
+
+The GUI currently shows sample data and does not use the backend yet:
+
+- Log in with any username; the password is not checked. Use `admin` to also see the Manage Lots, Users and Reports tabs.
+- The register, add/edit and extend forms check their input. Add/edit and extend change the tables on screen only.
+- Nothing is saved, and the other action buttons show a "not connected yet" message.
 
 ## Data Files
 
@@ -80,4 +97,15 @@ BK001,U001,L01,F1,S102,2AB-4821,2026-11-12 09:00,3,3.00,CONFIRMED
 
 ## Status
 
-Headers are declared to match the proposal. The `.cpp` implementations and CLI menus are in progress.
+| Part | State |
+|---|---|
+| Headers | Declared to match the proposal |
+| `Booking`, `BookingList` | Implemented |
+| `ParkingSystem` | Partly implemented; authentication, ID generation and reports still have TODOs |
+| User/Lot/Floor/Slot models, their lists, `FileManager` | Not started |
+| CLI menus | Not started (`main.cpp` only prints a start-up message) |
+| GUI | Screens and pop-up forms built with sample data; not connected to the backend |
+
+The CLI build command above fails at the link step until the missing `.cpp` files are implemented. The GUI builds and runs on its own.
+
+To connect the GUI to the backend, uncomment the `CORE_SOURCES` lines in `gui/CMakeLists.txt` and replace the sample data and `TODO` comments in `gui/mainwindow.cpp`.
