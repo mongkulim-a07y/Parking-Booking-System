@@ -14,6 +14,7 @@ qt_standard_project_setup()
 qt_add_executable(gui
     main.cpp
     mainwindow.cpp mainwindow.h mainwindow.ui
+    formdialog.cpp formdialog.h
     #${CORE_SOURCES}
 )
 
