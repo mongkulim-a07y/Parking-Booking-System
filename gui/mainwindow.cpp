@@ -54,6 +54,16 @@ void writeRow(QTableWidget *table, int row, const QStringList &values)
     table->selectRow(row);
 }
 
+// Next free ID for a table whose first column holds IDs like "L01" or "F2":
+// the highest number in the column plus one, so IDs are never reused.
+QString nextId(QTableWidget *table, const QString &prefix, int digits)
+{
+    int highest = 0;
+    for (int row = 0; row < table->rowCount(); ++row)
+        highest = qMax(highest, table->item(row, 0)->text().mid(prefix.size()).toInt());
+    return prefix + QString::number(highest + 1).rightJustified(digits, '0');
+}
+
 QString money(double amount)
 {
     return "$" + QString::number(amount, 'f', 2);
@@ -204,8 +214,10 @@ void MainWindow::showLotForm(bool isNew)
         return;
 
     FormDialog dialog(isNew ? "Add parking lot" : "Edit parking lot", this);
-    QLineEdit *id = dialog.addText("Lot ID", cell(table, row, 0));
-    id->setEnabled(isNew);   // the ID cannot change after the lot is created
+    // The ID is generated (L01, L02, ...) and cannot be typed or changed.
+    // TODO: when connected, let ParkingSystem generate it, like nextUserId().
+    QLineEdit *id = dialog.addText("Lot ID", isNew ? nextId(table, "L", 2) : cell(table, row, 0));
+    id->setEnabled(false);
     QLineEdit *name = dialog.addText("Name", cell(table, row, 1));
     QLineEdit *location = dialog.addText("Location", cell(table, row, 2));
     auto rate = [&](int column, double fallback) {
@@ -230,8 +242,9 @@ void MainWindow::showFloorForm(bool isNew)
         return;
 
     FormDialog dialog(isNew ? "Add floor" : "Edit floor", this);
-    QLineEdit *id = dialog.addText("Floor ID", cell(table, row, 0));
-    id->setEnabled(isNew);
+    // Generated (F1, F2, ...) like the lot ID.
+    QLineEdit *id = dialog.addText("Floor ID", isNew ? nextId(table, "F", 1) : cell(table, row, 0));
+    id->setEnabled(false);
     QSpinBox *number = dialog.addNumber("Floor number", -10, 100,
                                         isNew ? table->rowCount() + 1 : cell(table, row, 1).toInt());
     QLineEdit *name = dialog.addText("Name", cell(table, row, 2));
@@ -250,8 +263,10 @@ void MainWindow::showSlotForm(bool isNew)
         return;
 
     FormDialog dialog(isNew ? "Add slot" : "Edit slot", this);
-    QLineEdit *id = dialog.addText("Slot ID", cell(table, row, 0));
-    id->setEnabled(isNew);
+    // Generated (S104, S105, ...) like the lot and floor IDs.
+    // TODO: slot IDs must be unique across all lots, so ParkingSystem has to generate this one.
+    QLineEdit *id = dialog.addText("Slot ID", isNew ? nextId(table, "S", 3) : cell(table, row, 0));
+    id->setEnabled(false);
     QComboBox *type = dialog.addChoice("Type", {"Standard", "Compact", "EV", "VIP"}, cell(table, row, 1));
     QCheckBox *available = dialog.addCheck("Available", isNew || cell(table, row, 2) == "Yes");
     if (dialog.exec() != QDialog::Accepted)
