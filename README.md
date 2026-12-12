@@ -69,8 +69,10 @@ Requires Qt 6 with the Widgets module and CMake 3.16 or newer (tested with Qt 6.
 The GUI currently shows sample data and does not use the backend yet:
 
 - Log in with any username; the password is not checked. Use `admin` to also see the Manage Lots, Users and Reports tabs.
-- The register, add/edit and extend forms check their input. Add/edit and extend change the tables on screen only.
-- Nothing is saved, and the other action buttons show a "not connected yet" message.
+- All pop-up forms check their input. Add, edit, remove, extend, change plate and cancel update the tables on screen only.
+- Remove and cancel ask for confirmation. Removing a lot, floor or slot is blocked while it has active bookings.
+- Choosing a lot shows its floors, choosing a floor shows its slots, and search, price and sorting work on the sample data.
+- Nothing is saved. Book, check in, check out and purge only show a "not connected yet" message.
 
 ## Data Files
 
