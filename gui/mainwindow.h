@@ -2,8 +2,11 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include <QList>
 #include <QMap>
 #include <QStringList>
+
+class QTableWidget;
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -34,6 +37,9 @@ private:
     void saveFloors();
     void saveSlots();
     void refreshLotCombo();
+    void refreshBookings();
+    void updateReport();
+    int bookingIndex(QTableWidget *table);
     int searchSlots();
     void updatePrice();
 
@@ -44,11 +50,11 @@ private:
     void showSlotForm(bool isNew);
     void showUserForm();
     void showPasswordForm();
-    void showExtendForm();
-    void showPlateForm();
+    void showExtendForm(QTableWidget *table);
+    void showPlateForm(QTableWidget *table);
 
     // Cancel and remove (ask for confirmation first)
-    void cancelSelectedBooking();
+    void cancelSelectedBooking(QTableWidget *table);
     void removeLot();
     void removeFloor();
     void removeSlot();
@@ -57,6 +63,7 @@ private:
     // Sample data while the backend is not connected
     QMap<QString, QList<QStringList>> floorsByLot;    // lot ID -> floor rows
     QMap<QString, QList<QStringList>> slotsByFloor;   // "lotId/floorId" -> slot rows
+    QList<QStringList> allBookings;                   // every booking, oldest first (see BookingField)
     QString loggedInUser;
 
     Ui::MainWindow *ui;

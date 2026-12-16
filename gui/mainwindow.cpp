@@ -2,6 +2,8 @@
 #include "ui_mainwindow.h"
 #include "formdialog.h"
 
+#include <algorithm>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
@@ -18,6 +20,10 @@
 namespace {
 
 const int MIN_PASSWORD_LENGTH = 6;   // same rule as ParkingSystem
+
+// Fields of one booking in allBookings (the All Bookings table shows them all;
+// My Bookings leaves out the user)
+enum BookingField { BK_ID, BK_USER, BK_LOT, BK_SLOT, BK_PLATE, BK_START, BK_HOURS, BK_PRICE, BK_STATUS };
 
 // Replaces the contents of a table with the given rows.
 void fillTable(QTableWidget *table, const QList<QStringList> &rows)
@@ -158,14 +164,24 @@ MainWindow::MainWindow(QWidget *parent)
             searchSlots();   // pick up lots, floors and slots the admin changed
     });
 
-    // My Bookings
-    connect(ui->sortCombo, &QComboBox::currentIndexChanged, this, [this](int index) {
-        // Booking IDs grow over time, so ID order is oldest first.
-        ui->bookingTable->sortItems(0, index == 0 ? Qt::AscendingOrder : Qt::DescendingOrder);
-    });
-    connect(ui->extendButton, &QPushButton::clicked, this, &MainWindow::showExtendForm);
-    connect(ui->changePlateButton, &QPushButton::clicked, this, &MainWindow::showPlateForm);
-    connect(ui->cancelButton, &QPushButton::clicked, this, &MainWindow::cancelSelectedBooking);
+    // My Bookings (the logged-in user's bookings) and All Bookings (admin) work the same way
+    connect(ui->sortCombo, &QComboBox::currentIndexChanged, this, &MainWindow::refreshBookings);
+    connect(ui->allSortCombo, &QComboBox::currentIndexChanged, this, &MainWindow::refreshBookings);
+    auto connectBookingButtons = [this](QTableWidget *table, QPushButton *extend, QPushButton *plate,
+                                        QPushButton *cancel, QPushButton *checkIn, QPushButton *checkOut) {
+        connect(extend, &QPushButton::clicked, this, [this, table] { showExtendForm(table); });
+        connect(plate, &QPushButton::clicked, this, [this, table] { showPlateForm(table); });
+        connect(cancel, &QPushButton::clicked, this, [this, table] { cancelSelectedBooking(table); });
+        for (QPushButton *button : {checkIn, checkOut}) {   // placeholders until connected to ParkingSystem
+            connect(button, &QPushButton::clicked, this, [this, button] {
+                ui->statusbar->showMessage(button->text() + ": not connected yet (placeholder)", 3000);
+            });
+        }
+    };
+    connectBookingButtons(ui->bookingTable, ui->extendButton, ui->changePlateButton, ui->cancelButton,
+                          ui->checkInButton, ui->checkOutButton);
+    connectBookingButtons(ui->allBookingTable, ui->allExtendButton, ui->allChangePlateButton,
+                          ui->allCancelButton, ui->allCheckInButton, ui->allCheckOutButton);
 
     // Manage Lots: choosing a lot shows its floors, choosing a floor shows its slots
     connect(ui->lotTable, &QTableWidget::currentCellChanged, this, &MainWindow::showFloors);
@@ -186,7 +202,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->removeUserButton, &QPushButton::clicked, this, &MainWindow::removeUser);
 
     // These buttons only show a message until they are connected to ParkingSystem.
-    for (QPushButton *button : {ui->bookButton, ui->checkInButton, ui->checkOutButton, ui->purgeButton}) {
+    for (QPushButton *button : {ui->bookButton, ui->purgeButton}) {
         connect(button, &QPushButton::clicked, this, [this, button] {
             ui->statusbar->showMessage(button->text() + ": not connected yet (placeholder)", 3000);
         });
@@ -195,6 +211,7 @@ MainWindow::MainWindow(QWidget *parent)
     refreshLotCombo();
     showFloors();
     searchSlots();
+    refreshBookings();
 }
 
 MainWindow::~MainWindow()
@@ -213,7 +230,7 @@ void MainWindow::logIn()
 
     loggedInUser = username;
     const bool isAdmin = username.compare("admin", Qt::CaseInsensitive) == 0;
-    for (QWidget *tab : {ui->lotsTab, ui->usersTab, ui->reportsTab})
+    for (QWidget *tab : {ui->allBookingsTab, ui->lotsTab, ui->usersTab, ui->reportsTab})
         ui->tabs->setTabVisible(ui->tabs->indexOf(tab), isAdmin);
 
     ui->welcomeLabel->setText("Welcome, " + username + (isAdmin ? " (Admin)" : ""));
@@ -221,6 +238,7 @@ void MainWindow::logIn()
     ui->statusbar->clearMessage();
     ui->pages->setCurrentWidget(ui->appPage);
     searchSlots();
+    refreshBookings();
 }
 
 void MainWindow::logOut()
@@ -235,11 +253,17 @@ void MainWindow::logOut()
 // Sample data only. Replace each block with data from ParkingSystem when it is ready.
 void MainWindow::loadPlaceholderData()
 {
-    fillTable(ui->bookingTable, {
-        {"BK001", "Central Parking", "S102", "2AB-4821", "2026-12-20 09:00", "3", "$3.00", "CONFIRMED"},
-        {"BK002", "Riverside Parking", "R101", "2CD-1190", "2026-12-21 14:00", "2", "$3.00", "CONFIRMED"},
-        {"BK003", "Central Parking", "S101", "2AB-4821", "2026-12-01 08:00", "5", "$5.00", "COMPLETED"},
-    });
+    // Every booking, oldest first. The user is shown by name here; the backend stores the user ID.
+    allBookings = {
+        {"BK001", "alice", "Central Parking", "S102", "2AB-4821", "2026-12-20 09:00", "3", "$3.00", "CONFIRMED"},
+        {"BK002", "bob", "Riverside Parking", "R101", "2CD-1190", "2026-12-21 14:00", "2", "$3.00", "CONFIRMED"},
+        {"BK003", "alice", "Central Parking", "S101", "2AB-4821", "2026-12-01 08:00", "5", "$5.00", "COMPLETED"},
+        {"BK004", "bob", "Central Parking", "S201", "5EF-7788", "2026-12-22 10:00", "4", "$4.00", "CONFIRMED"},
+        {"BK005", "alice", "Riverside Parking", "R101", "2AB-4821", "2026-12-23 08:00", "24", "$18.00", "CONFIRMED"},
+        {"BK006", "admin", "Central Parking", "S101", "9ZZ-0001", "2026-12-24 13:00", "2", "$2.00", "CONFIRMED"},
+        {"BK007", "bob", "Central Parking", "S102", "2CD-9999", "2026-11-28 09:00", "3", "$3.00", "CANCELLED"},
+        {"BK008", "alice", "Central Parking", "S201", "2AB-4821", "2026-12-15 07:00", "6", "$6.00", "ACTIVE"},
+    };
 
     fillTable(ui->lotTable, {
         {"L01", "Central Parking", "Street 51", "$1.00", "$15.00", "$80.00"},
@@ -259,12 +283,6 @@ void MainWindow::loadPlaceholderData()
         {"U003", "bob", "USER"},
     });
 
-    ui->totalBookingsLabel->setText("3");
-    ui->revenueLabel->setText("$11.00");
-    fillTable(ui->reportTable, {
-        {"Central Parking", "2", "$8.00"},
-        {"Riverside Parking", "1", "$3.00"},
-    });
 }
 
 // ---- Keeping the screens in step ----
@@ -293,10 +311,81 @@ QStringList MainWindow::allSlotIds() const
 // True if one of these slots has a confirmed or active booking.
 bool MainWindow::hasActiveBooking(const QStringList &slotIds) const
 {
-    for (int row = 0; row < ui->bookingTable->rowCount(); ++row)
-        if (isOpenStatus(cell(ui->bookingTable, row, 7)) && slotIds.contains(cell(ui->bookingTable, row, 2)))
+    for (const QStringList &booking : allBookings)
+        if (isOpenStatus(booking[BK_STATUS]) && slotIds.contains(booking[BK_SLOT]))
             return true;
     return false;
+}
+
+// Fills My Bookings (only the logged-in user's) and All Bookings from allBookings, oldest or
+// newest first as chosen, and keeps the selected booking selected.
+void MainWindow::refreshBookings()
+{
+    auto show = [this](QTableWidget *table, QComboBox *sortCombo, bool onlyMine) {
+        const QString selectedId = cell(table, table->currentRow(), 0);
+
+        QList<QStringList> rows;
+        for (const QStringList &booking : allBookings) {
+            if (onlyMine && booking[BK_USER].compare(loggedInUser, Qt::CaseInsensitive) != 0)
+                continue;
+            QStringList row = booking;
+            if (onlyMine)
+                row.removeAt(BK_USER);   // My Bookings has no User column
+            rows.append(row);
+        }
+        if (sortCombo->currentIndex() == 1)   // allBookings is oldest first, so reverse it
+            std::reverse(rows.begin(), rows.end());
+
+        fillTable(table, rows);
+        for (int row = 0; row < rows.size(); ++row)
+            if (rows[row][0] == selectedId)
+                table->selectRow(row);
+    };
+    show(ui->bookingTable, ui->sortCombo, true);
+    show(ui->allBookingTable, ui->allSortCombo, false);
+    updateReport();
+}
+
+// Index in allBookings of the booking selected in this table, or -1 (with a message).
+int MainWindow::bookingIndex(QTableWidget *table)
+{
+    const int row = selectedRow(table, ui->statusbar);
+    if (row < 0)
+        return -1;
+    const QString id = cell(table, row, 0);
+    for (int i = 0; i < allBookings.size(); ++i)
+        if (allBookings[i][BK_ID] == id)
+            return i;
+    return -1;
+}
+
+// Report numbers come from the bookings, like ParkingSystem::printSummaryReport:
+// revenue leaves out cancelled bookings, the per-lot count includes every booking.
+void MainWindow::updateReport()
+{
+    double revenue = 0;
+    for (const QStringList &booking : allBookings)
+        if (booking[BK_STATUS] != "CANCELLED")
+            revenue += parseMoney(booking[BK_PRICE]);
+
+    QList<QStringList> rows;
+    for (int row = 0; row < ui->lotTable->rowCount(); ++row) {
+        const QString lotName = cell(ui->lotTable, row, 1);
+        int count = 0;
+        double lotRevenue = 0;
+        for (const QStringList &booking : allBookings) {
+            if (booking[BK_LOT] != lotName)
+                continue;
+            ++count;
+            if (booking[BK_STATUS] != "CANCELLED")
+                lotRevenue += parseMoney(booking[BK_PRICE]);
+        }
+        rows.append({lotName, QString::number(count), money(lotRevenue)});
+    }
+
+    ui->totalBookingsLabel->setText(QString::number(allBookings.size()));
+    ui->revenueLabel->setText(money(revenue));
+    fillTable(ui->reportTable, rows);
 }
 
 void MainWindow::showFloors()
@@ -338,6 +427,7 @@ void MainWindow::refreshLotCombo()
         ui->lotCombo->setCurrentIndex(index < 0 ? 0 : index);
     }
     updatePrice();
+    updateReport();
 }
 
 // Lists the free slots that match the lot and type filters. Returns how many were found.
@@ -526,76 +616,76 @@ void MainWindow::showPasswordForm()
     ui->statusbar->showMessage("Password form OK for " + cell(table, row, 1) + " (placeholder, not saved)", 3000);
 }
 
-void MainWindow::showExtendForm()
+void MainWindow::showExtendForm(QTableWidget *table)
 {
-    QTableWidget *table = ui->bookingTable;
-    const int row = selectedRow(table, ui->statusbar);
-    if (row < 0)
+    const int index = bookingIndex(table);
+    if (index < 0)
         return;
 
-    const QString status = cell(table, row, 7);
-    if (!isOpenStatus(status)) {
-        ui->statusbar->showMessage("A " + status + " booking cannot be extended", 3000);
+    QStringList &booking = allBookings[index];
+    if (!isOpenStatus(booking[BK_STATUS])) {
+        ui->statusbar->showMessage("A " + booking[BK_STATUS] + " booking cannot be extended", 3000);
         return;
     }
 
-    FormDialog dialog("Extend booking " + cell(table, row, 0), this);
+    FormDialog dialog("Extend booking " + booking[BK_ID], this);
     QSpinBox *extra = dialog.addNumber("Extra hours", 1, 720, 1);
     if (dialog.exec() != QDialog::Accepted)
         return;
 
     // TODO: extendBooking(bookingId, extraHours); it also recalculates the price
-    const int hours = cell(table, row, 5).toInt() + extra->value();
-    table->item(row, 5)->setText(QString::number(hours));
+    booking[BK_HOURS] = QString::number(booking[BK_HOURS].toInt() + extra->value());
+    refreshBookings();
 }
 
-void MainWindow::showPlateForm()
+void MainWindow::showPlateForm(QTableWidget *table)
 {
-    QTableWidget *table = ui->bookingTable;
-    const int row = selectedRow(table, ui->statusbar);
-    if (row < 0)
+    const int index = bookingIndex(table);
+    if (index < 0)
         return;
 
-    const QString status = cell(table, row, 7);
-    if (!isOpenStatus(status)) {
-        ui->statusbar->showMessage("A " + status + " booking cannot change its plate", 3000);
+    QStringList &booking = allBookings[index];
+    if (!isOpenStatus(booking[BK_STATUS])) {
+        ui->statusbar->showMessage("A " + booking[BK_STATUS] + " booking cannot change its plate", 3000);
         return;
     }
 
-    FormDialog dialog("Change plate for " + cell(table, row, 0), this);
-    QLineEdit *plate = dialog.addText("License plate", cell(table, row, 3));
+    FormDialog dialog("Change plate for " + booking[BK_ID], this);
+    QLineEdit *plate = dialog.addText("License plate", booking[BK_PLATE]);
     if (dialog.exec() != QDialog::Accepted)
         return;
 
     // TODO: updatePlate(bookingId, newPlate)
-    table->item(row, 3)->setText(plate->text().trimmed());
+    booking[BK_PLATE] = plate->text().trimmed();
+    refreshBookings();
 }
 
 // ---- Cancel and remove (each asks for confirmation first) ----
 
-void MainWindow::cancelSelectedBooking()
+void MainWindow::cancelSelectedBooking(QTableWidget *table)
 {
-    QTableWidget *table = ui->bookingTable;
-    const int row = selectedRow(table, ui->statusbar);
-    if (row < 0)
+    const int index = bookingIndex(table);
+    if (index < 0)
         return;
 
-    if (cell(table, row, 7) != "CONFIRMED") {
+    QStringList &booking = allBookings[index];
+    if (booking[BK_STATUS] != "CONFIRMED") {
         ui->statusbar->showMessage("Only a CONFIRMED booking can be cancelled", 3000);
         return;
     }
-    const QString bookingId = cell(table, row, 0);
+    const QString bookingId = booking[BK_ID];
     if (!confirm(this, "Cancel booking", "Cancel booking " + bookingId + "?"))
         return;
 
     // TODO: cancelBooking(bookingId) returns the refund. Same rule here:
     // 100% if the start is 1 hour or more away, otherwise 50%.
-    const QDateTime start = QDateTime::fromString(cell(table, row, 4), "yyyy-MM-dd HH:mm");
+    const QDateTime start = QDateTime::fromString(booking[BK_START], "yyyy-MM-dd HH:mm");
     const double hoursBeforeStart = QDateTime::currentDateTime().secsTo(start) / 3600.0;
-    const double price = parseMoney(cell(table, row, 6));
+    const double price = parseMoney(booking[BK_PRICE]);
     const double refund = hoursBeforeStart < 1.0 ? price * 0.5 : price;
 
-    table->item(row, 7)->setText("CANCELLED");
+    booking[BK_STATUS] = "CANCELLED";
+    refreshBookings();
     ui->statusbar->showMessage("Booking " + bookingId + " cancelled. Refund: " + money(refund), 5000);
 }
 
