@@ -1,6 +1,3 @@
-// Command-line interface for the Parking Booking System.
-// Every action goes through ParkingSystem, which checks the rules and saves the data.
-// Run the program from the project folder so it can find the data/ folder.
 
 #include <iostream>
 #include <iomanip>
@@ -348,8 +345,15 @@ void lotsMenu(ParkingSystem& system) {
             double hourly = readPositiveDouble("Hourly rate: ");
             double daily = readPositiveDouble("Daily rate: ");
             double weekly = readPositiveDouble("Weekly rate: ");
-            printResult(system.addLot(ParkingLot(id, name, location, hourly, daily, weekly)),
-                        "lot " + id + " added.", "invalid input.");
+            bool added = system.addLot(ParkingLot(id, name, location, hourly, daily, weekly));
+            printResult(added, "lot " + id + " added.", "invalid input.");
+            if (added) {
+                // Every new lot starts with a Ground floor so slots can be added right away.
+                LotNode* newLot = system.getLots().findLot(id);
+                string floorId = nextFloorId(newLot->data);
+                if (system.addFloor(id, Floor(floorId, 1, "Ground")))
+                    cout << "  Default floor " << floorId << " (Ground) created.\n";
+            }
         } else if (choice == 3) {
             LotNode* lot = pickLot(system);
             if (lot == nullptr) continue;
@@ -407,6 +411,7 @@ void slotsMenu(ParkingSystem& system) {
 
         LotNode* lot = pickLot(system);
         if (lot == nullptr) continue;
+
         FloorNode* floor = pickFloor(lot->data);
         if (floor == nullptr) continue;
 
