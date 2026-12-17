@@ -66,13 +66,14 @@ Requires Qt 6 with the Widgets module and CMake 3.16 or newer (tested with Qt 6.
 
 **Qt Creator:** open `gui/CMakeLists.txt`, choose the MinGW kit and press Run.
 
-The GUI currently shows sample data and does not use the backend yet:
+The GUI uses the same backend and CSV files as the CLI (`data/`), so accounts, lots and bookings are shared between them. To use another folder, set the `PARKING_DATA_DIR` environment variable before starting it.
 
-- Log in with any username; the password is not checked. Use `admin` to also see the All Bookings, Manage Lots, Users and Reports tabs. My Bookings shows only the logged-in user's bookings; All Bookings (admin) shows everyone's, with the same buttons.
-- All pop-up forms check their input. Add, edit, remove, extend, change plate and cancel update the tables on screen only.
-- Remove and cancel ask for confirmation. Removing a lot, floor or slot is blocked while it has active bookings.
-- Choosing a lot shows its floors, choosing a floor shows its slots, and search, price and sorting work on the sample data.
-- Nothing is saved. Book, check in, check out and purge only show a "not connected yet" message.
+- Log in with a real account. On a fresh install, **Create account** makes the first account an Admin. Admins also see the All Bookings, Manage Lots, Users and Reports tabs. My Bookings shows only the logged-in user's bookings; All Bookings (admin) shows everyone's, with the same buttons.
+- Find & Book lists only the slots that are in service and free for the chosen start time and hours. The price comes from the lot's rates.
+- Booking, extend, change plate, cancel (with refund), check in, check out and purge all go through `ParkingSystem` and are saved straight away.
+- New lots get a default Ground floor (F1). Lot, floor, slot and user IDs are generated.
+- All pop-up forms check their input. Remove and cancel ask for confirmation. Removing a lot, floor or slot is blocked while it has active bookings.
+- Editing a floor changes the floor directly and saves, because `ParkingSystem` has no `updateFloor`.
 
 ## Data Files
 
@@ -101,13 +102,7 @@ BK001,U001,L01,F1,S102,2AB-4821,2026-11-12 09:00,3,3.00,CONFIRMED
 
 | Part | State |
 |---|---|
-| Headers | Declared to match the proposal |
-| `Booking`, `BookingList` | Implemented |
-| `ParkingSystem` | Partly implemented; authentication, ID generation and reports still have TODOs |
-| User/Lot/Floor/Slot models, their lists, `FileManager` | Not started |
-| CLI menus | Not started (`main.cpp` only prints a start-up message) |
-| GUI | Screens and pop-up forms built with sample data; not connected to the backend |
-
-The CLI build command above fails at the link step until the missing `.cpp` files are implemented. The GUI builds and runs on its own.
-
-To connect the GUI to the backend, uncomment the `CORE_SOURCES` lines in `gui/CMakeLists.txt` and replace the sample data and `TODO` comments in `gui/mainwindow.cpp`.
+| `Booking`, `BookingList`, `ParkingSystem` | Implemented |
+| User/Lot/Floor/Slot models, their lists, `FileManager` | Implemented |
+| CLI menus (`main.cpp`) | Implemented and tested end to end |
+| GUI | Connected to the backend |

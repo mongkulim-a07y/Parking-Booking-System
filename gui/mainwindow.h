@@ -3,10 +3,12 @@
 
 #include <QMainWindow>
 #include <QList>
-#include <QMap>
 #include <QStringList>
 
+#include <memory>
+
 class QTableWidget;
+class ParkingSystem;   // the backend; included in mainwindow.cpp only
 
 QT_BEGIN_NAMESPACE
 namespace Ui {
@@ -25,21 +27,19 @@ public:
 private:
     void logIn();
     void logOut();
-    void loadPlaceholderData();
 
-    // Keeping the screens in step
+    // Keeping the screens in step with the backend
     QString currentLotId() const;
-    QString currentFloorKey() const;
-    QStringList allSlotIds() const;
-    bool hasActiveBooking(const QStringList &slotIds) const;
+    QString currentFloorId() const;
+    void refreshAll();
+    void refreshLots();
+    void refreshUsers();
     void showFloors();
     void showSlots();
-    void saveFloors();
-    void saveSlots();
     void refreshLotCombo();
     void refreshBookings();
     void updateReport();
-    int bookingIndex(QTableWidget *table);
+    QString selectedBookingId(QTableWidget *table);
     int searchSlots();
     void updatePrice();
 
@@ -53,19 +53,20 @@ private:
     void showExtendForm(QTableWidget *table);
     void showPlateForm(QTableWidget *table);
 
-    // Cancel and remove (ask for confirmation first)
+    // Actions on the selected booking
+    void bookSelectedSlot();
+    void checkInSelected(QTableWidget *table);
+    void checkOutSelected(QTableWidget *table);
     void cancelSelectedBooking(QTableWidget *table);
+    void purgeBookings();
+
+    // Remove (asks for confirmation first)
     void removeLot();
     void removeFloor();
     void removeSlot();
     void removeUser();
 
-    // Sample data while the backend is not connected
-    QMap<QString, QList<QStringList>> floorsByLot;    // lot ID -> floor rows
-    QMap<QString, QList<QStringList>> slotsByFloor;   // "lotId/floorId" -> slot rows
-    QList<QStringList> allBookings;                   // every booking, oldest first (see BookingField)
-    QString loggedInUser;
-
+    std::unique_ptr<ParkingSystem> system;   // all data lives here; the tables only show it
     Ui::MainWindow *ui;
 };
 #endif // MAINWINDOW_H

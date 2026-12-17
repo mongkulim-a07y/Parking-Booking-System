@@ -3,6 +3,7 @@
 #include "formdialog.h"
 
 #include <algorithm>
+#include <ctime>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -17,25 +18,41 @@
 #include <QStatusBar>
 #include <QTableWidget>
 
+// Include the backend last: ParkingSystem.h has "using namespace std", which should not
+// affect the Qt code above.
+#include "services/ParkingSystem.h"
+
+#ifndef PARKING_DATA_DIR
+#define PARKING_DATA_DIR "data"
+#endif
+
 namespace {
 
 const int MIN_PASSWORD_LENGTH = 6;   // same rule as ParkingSystem
+const QStringList SLOT_TYPES = {"STANDARD", "COMPACT", "EV", "VIP"};
+const int SLOT_KEY_ROLE = Qt::UserRole;   // "lotId/floorId" stored on the first cell of a search result
 
-// Fields of one booking in allBookings (the All Bookings table shows them all;
-// My Bookings leaves out the user)
-enum BookingField { BK_ID, BK_USER, BK_LOT, BK_SLOT, BK_PLATE, BK_START, BK_HOURS, BK_PRICE, BK_STATUS };
+QString qs(const std::string &text)
+{
+    return QString::fromStdString(text);
+}
 
-// Replaces the contents of a table with the given rows.
-void fillTable(QTableWidget *table, const QList<QStringList> &rows)
+// Replaces the contents of a table with the given rows. Keeps the row whose first column is
+// selectId selected; otherwise selects the first row.
+void fillTable(QTableWidget *table, const QList<QStringList> &rows, const QString &selectId = QString())
 {
     table->setRowCount(rows.size());
-    for (int row = 0; row < rows.size(); ++row)
+    int selectRow = 0;
+    for (int row = 0; row < rows.size(); ++row) {
         for (int col = 0; col < rows[row].size(); ++col)
             table->setItem(row, col, new QTableWidgetItem(rows[row][col]));
+        if (!selectId.isEmpty() && rows[row][0] == selectId)
+            selectRow = row;
+    }
 
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     if (!rows.isEmpty())
-        table->selectRow(0);
+        table->selectRow(selectRow);
 }
 
 // Row to work on, or -1 (with a message) if nothing is selected.
@@ -51,38 +68,6 @@ QString cell(QTableWidget *table, int row, int column)
 {
     const QTableWidgetItem *item = row < 0 ? nullptr : table->item(row, column);
     return item ? item->text() : QString();
-}
-
-QList<QStringList> tableRows(QTableWidget *table)
-{
-    QList<QStringList> rows;
-    for (int row = 0; row < table->rowCount(); ++row) {
-        QStringList values;
-        for (int col = 0; col < table->columnCount(); ++col)
-            values << cell(table, row, col);
-        rows << values;
-    }
-    return rows;
-}
-
-QStringList firstColumn(QTableWidget *table)
-{
-    QStringList ids;
-    for (int row = 0; row < table->rowCount(); ++row)
-        ids << cell(table, row, 0);
-    return ids;
-}
-
-// Writes the values into a row; row -1 adds a new one.
-void writeRow(QTableWidget *table, int row, const QStringList &values)
-{
-    if (row < 0) {
-        row = table->rowCount();
-        table->setRowCount(row + 1);
-    }
-    for (int col = 0; col < values.size(); ++col)
-        table->setItem(row, col, new QTableWidgetItem(values[col]));
-    table->selectRow(row);
 }
 
 // Next free ID like "L01" or "F2": the highest number with this prefix plus one,
@@ -101,50 +86,89 @@ QString money(double amount)
     return "$" + QString::number(amount, 'f', 2);
 }
 
-double parseMoney(const QString &text)
-{
-    return text.mid(1).toDouble();   // skip the "$"
-}
-
-// Same rule as ParkingSystem::calculatePrice: the cheapest mix of weeks, days and hours.
-// TODO: call ParkingSystem::calculatePrice instead once the GUI is connected.
-double calculatePrice(int hours, double hourly, double daily, double weekly)
-{
-    if (hours <= 0)
-        return 0.0;
-    const int weeks = hours / 168;
-    const int remaining = hours % 168;
-    const int days = remaining / 24;
-    const int extraHours = remaining % 24;
-
-    double hourPart = extraHours * hourly;
-    if (extraHours > 0 && daily < hourPart)
-        hourPart = daily;
-    double dayPart = days * daily + hourPart;
-    if ((days > 0 || extraHours > 0) && weekly < dayPart)
-        dayPart = weekly;
-    return weeks * weekly + dayPart;
-}
-
-bool isOpenStatus(const QString &status)
-{
-    return status == "CONFIRMED" || status == "ACTIVE";
-}
-
 bool confirm(QWidget *parent, const QString &title, const QString &text)
 {
     return QMessageBox::question(parent, title, text) == QMessageBox::Yes;
+}
+
+void warn(QWidget *parent, const QString &text)
+{
+    QMessageBox::warning(parent, "Parking Booking System", text);
+}
+
+// ---- Reading the backend lists ----
+
+QStringList lotIds(ParkingSystem &system)
+{
+    QStringList ids;
+    for (LotNode *lot = system.getLots().getHead(); lot != nullptr; lot = lot->next)
+        ids << qs(lot->data.getLotId());
+    return ids;
+}
+
+// Slot IDs are unique across all lots, so the next one looks at every slot.
+QStringList allSlotIds(ParkingSystem &system)
+{
+    QStringList ids;
+    for (LotNode *lot = system.getLots().getHead(); lot != nullptr; lot = lot->next) {
+        FloorList &floors = lot->data.getFloors();
+        FloorNode *floor = floors.getHead();
+        for (int i = 0; i < floors.getCount(); ++i, floor = floor->next)
+            for (SlotNode *slot = floor->data.getSlots().getHead(); slot != nullptr; slot = slot->next)
+                ids << qs(slot->data.getSlotId());
+    }
+    return ids;
+}
+
+QString userName(ParkingSystem &system, const std::string &userId)
+{
+    UserNode *user = system.getUsers().findById(userId);
+    return user ? qs(user->data.getUsername()) : qs(userId);
+}
+
+QString lotName(ParkingSystem &system, const std::string &lotId)
+{
+    LotNode *lot = system.getLots().findLot(lotId);
+    return lot ? qs(lot->data.getName()) : qs(lotId);
+}
+
+// Every booking, oldest first. If userId is not empty only that user's bookings are listed.
+// Columns: ID, User, Lot, Slot, Plate, Start, Hours, Price, Status.
+QList<QStringList> bookingRows(ParkingSystem &system, const std::string &userId = std::string())
+{
+    QList<QStringList> rows;
+    for (BookingNode *node = system.getBookings().getHead(); node != nullptr; node = node->next) {
+        const Booking &b = node->data;
+        if (!userId.empty() && b.getUserId() != userId)
+            continue;
+        rows.append({qs(b.getBookingId()), userName(system, b.getUserId()), lotName(system, b.getLotId()),
+                     qs(b.getSlotId()), qs(b.getPlateNumber()), qs(Booking::formatTime(b.getStartTime())),
+                     QString::number(b.getDurationHours()), money(b.getTotalPrice()), qs(b.getStatus())});
+    }
+    return rows;
+}
+
+time_t toTime(const QDateTime &dateTime)
+{
+    return static_cast<time_t>(dateTime.toSecsSinceEpoch());
 }
 
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
+    , system(new ParkingSystem(qEnvironmentVariable("PARKING_DATA_DIR", PARKING_DATA_DIR).toStdString()))
     , ui(new Ui::MainWindow)
 {
     ui->setupUi(this);
-    ui->startEdit->setDateTime(QDateTime::currentDateTime().addSecs(3600));
-    loadPlaceholderData();
+
+    // Start one hour from now, on a whole minute (bookings are stored to the minute)
+    QDateTime start = QDateTime::currentDateTime().addSecs(3600);
+    start.setTime(QTime(start.time().hour(), start.time().minute()));
+    ui->startEdit->setDateTime(start);
+
+    if (!system->load())
+        ui->statusbar->showMessage("Could not read the data files", 5000);
 
     connect(ui->loginButton, &QPushButton::clicked, this, &MainWindow::logIn);
     connect(ui->passwordEdit, &QLineEdit::returnPressed, this, &MainWindow::logIn);
@@ -156,6 +180,7 @@ MainWindow::MainWindow(QWidget *parent)
         if (searchSlots() == 0)
             ui->statusbar->showMessage("No free slots found", 3000);
     });
+    connect(ui->bookButton, &QPushButton::clicked, this, &MainWindow::bookSelectedSlot);
     connect(ui->hoursSpin, &QSpinBox::valueChanged, this, &MainWindow::updatePrice);
     connect(ui->lotCombo, &QComboBox::currentIndexChanged, this, &MainWindow::updatePrice);
     connect(ui->slotTable, &QTableWidget::currentCellChanged, this, &MainWindow::updatePrice);
@@ -172,11 +197,8 @@ MainWindow::MainWindow(QWidget *parent)
         connect(extend, &QPushButton::clicked, this, [this, table] { showExtendForm(table); });
         connect(plate, &QPushButton::clicked, this, [this, table] { showPlateForm(table); });
         connect(cancel, &QPushButton::clicked, this, [this, table] { cancelSelectedBooking(table); });
-        for (QPushButton *button : {checkIn, checkOut}) {   // placeholders until connected to ParkingSystem
-            connect(button, &QPushButton::clicked, this, [this, button] {
-                ui->statusbar->showMessage(button->text() + ": not connected yet (placeholder)", 3000);
-            });
-        }
+        connect(checkIn, &QPushButton::clicked, this, [this, table] { checkInSelected(table); });
+        connect(checkOut, &QPushButton::clicked, this, [this, table] { checkOutSelected(table); });
     };
     connectBookingButtons(ui->bookingTable, ui->extendButton, ui->changePlateButton, ui->cancelButton,
                           ui->checkInButton, ui->checkOutButton);
@@ -196,30 +218,17 @@ MainWindow::MainWindow(QWidget *parent)
     connect(ui->editSlotButton, &QPushButton::clicked, this, [this] { showSlotForm(false); });
     connect(ui->removeSlotButton, &QPushButton::clicked, this, &MainWindow::removeSlot);
 
-    // Users
+    // Users and reports
     connect(ui->editUserButton, &QPushButton::clicked, this, &MainWindow::showUserForm);
     connect(ui->resetPasswordButton, &QPushButton::clicked, this, &MainWindow::showPasswordForm);
     connect(ui->removeUserButton, &QPushButton::clicked, this, &MainWindow::removeUser);
+    connect(ui->purgeButton, &QPushButton::clicked, this, &MainWindow::purgeBookings);
 
-    // These buttons only show a message until they are connected to ParkingSystem.
-    for (QPushButton *button : {ui->bookButton, ui->purgeButton}) {
-        connect(button, &QPushButton::clicked, this, [this, button] {
-            ui->statusbar->showMessage(button->text() + ": not connected yet (placeholder)", 3000);
-        });
-    }
-
-    refreshLotCombo();
-    showFloors();
-    searchSlots();
-    refreshBookings();
+    refreshAll();
 }
 
-MainWindow::~MainWindow()
-{
-    delete ui;
-}
+MainWindow::~MainWindow() = default;
 
-// Placeholder login: any password works. The username "admin" also shows the admin tabs.
 void MainWindow::logIn()
 {
     const QString username = ui->usernameEdit->text().trimmed();
@@ -227,62 +236,32 @@ void MainWindow::logIn()
         ui->statusbar->showMessage("Enter a username", 3000);
         return;
     }
+    if (!system->login(username.toStdString(), ui->passwordEdit->text().toStdString())) {
+        ui->passwordEdit->clear();
+        ui->statusbar->showMessage("Wrong username or password", 4000);
+        return;
+    }
 
-    loggedInUser = username;
-    const bool isAdmin = username.compare("admin", Qt::CaseInsensitive) == 0;
+    const User *user = system->getCurrentUser();
+    const bool isAdmin = user->isAdmin();
     for (QWidget *tab : {ui->allBookingsTab, ui->lotsTab, ui->usersTab, ui->reportsTab})
         ui->tabs->setTabVisible(ui->tabs->indexOf(tab), isAdmin);
 
-    ui->welcomeLabel->setText("Welcome, " + username + (isAdmin ? " (Admin)" : ""));
+    ui->welcomeLabel->setText("Welcome, " + qs(user->getUsername()) + (isAdmin ? " (Admin)" : ""));
     ui->tabs->setCurrentIndex(0);
     ui->statusbar->clearMessage();
+    ui->passwordEdit->clear();
     ui->pages->setCurrentWidget(ui->appPage);
-    searchSlots();
-    refreshBookings();
+    refreshAll();
 }
 
 void MainWindow::logOut()
 {
-    loggedInUser.clear();
+    system->logout();
     ui->usernameEdit->clear();
     ui->passwordEdit->clear();
     ui->statusbar->clearMessage();
     ui->pages->setCurrentWidget(ui->loginPage);
-}
-
-// Sample data only. Replace each block with data from ParkingSystem when it is ready.
-void MainWindow::loadPlaceholderData()
-{
-    // Every booking, oldest first. The user is shown by name here; the backend stores the user ID.
-    allBookings = {
-        {"BK001", "alice", "Central Parking", "S102", "2AB-4821", "2026-12-20 09:00", "3", "$3.00", "CONFIRMED"},
-        {"BK002", "bob", "Riverside Parking", "R101", "2CD-1190", "2026-12-21 14:00", "2", "$3.00", "CONFIRMED"},
-        {"BK003", "alice", "Central Parking", "S101", "2AB-4821", "2026-12-01 08:00", "5", "$5.00", "COMPLETED"},
-        {"BK004", "bob", "Central Parking", "S201", "5EF-7788", "2026-12-22 10:00", "4", "$4.00", "CONFIRMED"},
-        {"BK005", "alice", "Riverside Parking", "R101", "2AB-4821", "2026-12-23 08:00", "24", "$18.00", "CONFIRMED"},
-        {"BK006", "admin", "Central Parking", "S101", "9ZZ-0001", "2026-12-24 13:00", "2", "$2.00", "CONFIRMED"},
-        {"BK007", "bob", "Central Parking", "S102", "2CD-9999", "2026-11-28 09:00", "3", "$3.00", "CANCELLED"},
-        {"BK008", "alice", "Central Parking", "S201", "2AB-4821", "2026-12-15 07:00", "6", "$6.00", "ACTIVE"},
-    };
-
-    fillTable(ui->lotTable, {
-        {"L01", "Central Parking", "Street 51", "$1.00", "$15.00", "$80.00"},
-        {"L02", "Riverside Parking", "Sisowath Quay", "$1.50", "$18.00", "$95.00"},
-    });
-
-    // Floors of each lot, and the slots of each floor (key "lotId/floorId")
-    floorsByLot["L01"] = {{"F1", "1", "Ground"}, {"F2", "2", "Level 2"}};
-    floorsByLot["L02"] = {{"F1", "1", "Ground"}};
-    slotsByFloor["L01/F1"] = {{"S101", "Standard", "Yes"}, {"S102", "Compact", "Yes"}, {"S103", "Standard", "No"}};
-    slotsByFloor["L01/F2"] = {{"S201", "EV", "Yes"}};
-    slotsByFloor["L02/F1"] = {{"R101", "VIP", "Yes"}};
-
-    fillTable(ui->userTable, {
-        {"U001", "admin", "ADMIN"},
-        {"U002", "alice", "USER"},
-        {"U003", "bob", "USER"},
-    });
-
 }
 
 // ---- Keeping the screens in step ----
@@ -292,165 +271,186 @@ QString MainWindow::currentLotId() const
     return cell(ui->lotTable, ui->lotTable->currentRow(), 0);
 }
 
-// Key of the selected floor in slotsByFloor, or "" if no floor is selected.
-QString MainWindow::currentFloorKey() const
+QString MainWindow::currentFloorId() const
 {
-    const QString floorId = cell(ui->floorTable, ui->floorTable->currentRow(), 0);
-    return floorId.isEmpty() ? QString() : currentLotId() + "/" + floorId;
+    return cell(ui->floorTable, ui->floorTable->currentRow(), 0);
 }
 
-QStringList MainWindow::allSlotIds() const
+// Redraws every screen from the backend.
+void MainWindow::refreshAll()
 {
-    QStringList ids;
-    for (const QList<QStringList> &rows : slotsByFloor)
-        for (const QStringList &row : rows)
-            ids << row[0];
-    return ids;
+    refreshLots();
+    refreshUsers();
+    refreshLotCombo();
+    searchSlots();
+    refreshBookings();
 }
 
-// True if one of these slots has a confirmed or active booking.
-bool MainWindow::hasActiveBooking(const QStringList &slotIds) const
+void MainWindow::refreshLots()
 {
-    for (const QStringList &booking : allBookings)
-        if (isOpenStatus(booking[BK_STATUS]) && slotIds.contains(booking[BK_SLOT]))
-            return true;
-    return false;
-}
-
-// Fills My Bookings (only the logged-in user's) and All Bookings from allBookings, oldest or
-// newest first as chosen, and keeps the selected booking selected.
-void MainWindow::refreshBookings()
-{
-    auto show = [this](QTableWidget *table, QComboBox *sortCombo, bool onlyMine) {
-        const QString selectedId = cell(table, table->currentRow(), 0);
-
-        QList<QStringList> rows;
-        for (const QStringList &booking : allBookings) {
-            if (onlyMine && booking[BK_USER].compare(loggedInUser, Qt::CaseInsensitive) != 0)
-                continue;
-            QStringList row = booking;
-            if (onlyMine)
-                row.removeAt(BK_USER);   // My Bookings has no User column
-            rows.append(row);
-        }
-        if (sortCombo->currentIndex() == 1)   // allBookings is oldest first, so reverse it
-            std::reverse(rows.begin(), rows.end());
-
-        fillTable(table, rows);
-        for (int row = 0; row < rows.size(); ++row)
-            if (rows[row][0] == selectedId)
-                table->selectRow(row);
-    };
-    show(ui->bookingTable, ui->sortCombo, true);
-    show(ui->allBookingTable, ui->allSortCombo, false);
-    updateReport();
-}
-
-// Index in allBookings of the booking selected in this table, or -1 (with a message).
-int MainWindow::bookingIndex(QTableWidget *table)
-{
-    const int row = selectedRow(table, ui->statusbar);
-    if (row < 0)
-        return -1;
-    const QString id = cell(table, row, 0);
-    for (int i = 0; i < allBookings.size(); ++i)
-        if (allBookings[i][BK_ID] == id)
-            return i;
-    return -1;
-}
-
-// Report numbers come from the bookings, like ParkingSystem::printSummaryReport:
-// revenue leaves out cancelled bookings, the per-lot count includes every booking.
-void MainWindow::updateReport()
-{
-    double revenue = 0;
-    for (const QStringList &booking : allBookings)
-        if (booking[BK_STATUS] != "CANCELLED")
-            revenue += parseMoney(booking[BK_PRICE]);
-
     QList<QStringList> rows;
-    for (int row = 0; row < ui->lotTable->rowCount(); ++row) {
-        const QString lotName = cell(ui->lotTable, row, 1);
-        int count = 0;
-        double lotRevenue = 0;
-        for (const QStringList &booking : allBookings) {
-            if (booking[BK_LOT] != lotName)
-                continue;
-            ++count;
-            if (booking[BK_STATUS] != "CANCELLED")
-                lotRevenue += parseMoney(booking[BK_PRICE]);
-        }
-        rows.append({lotName, QString::number(count), money(lotRevenue)});
+    for (LotNode *lot = system->getLots().getHead(); lot != nullptr; lot = lot->next) {
+        const ParkingLot &l = lot->data;
+        rows.append({qs(l.getLotId()), qs(l.getName()), qs(l.getLocation()), money(l.getHourlyRate()),
+                     money(l.getDailyRate()), money(l.getWeeklyRate())});
     }
+    {
+        QSignalBlocker blocker(ui->lotTable);   // showFloors() is called once below instead
+        fillTable(ui->lotTable, rows, currentLotId());
+    }
+    showFloors();
+}
 
-    ui->totalBookingsLabel->setText(QString::number(allBookings.size()));
-    ui->revenueLabel->setText(money(revenue));
-    fillTable(ui->reportTable, rows);
+void MainWindow::refreshUsers()
+{
+    QList<QStringList> rows;
+    for (UserNode *user = system->getUsers().getHead(); user != nullptr; user = user->next)
+        rows.append({qs(user->data.getUserId()), qs(user->data.getUsername()), qs(user->data.getRole())});
+    fillTable(ui->userTable, rows, cell(ui->userTable, ui->userTable->currentRow(), 0));
 }
 
 void MainWindow::showFloors()
 {
+    QList<QStringList> rows;
+    LotNode *lot = system->getLots().findLot(currentLotId().toStdString());
+    if (lot != nullptr) {
+        FloorList &floors = lot->data.getFloors();
+        FloorNode *floor = floors.getHead();
+        for (int i = 0; i < floors.getCount(); ++i, floor = floor->next)
+            rows.append({qs(floor->data.getFloorId()), QString::number(floor->data.getFloorNumber()),
+                         qs(floor->data.getFloorName())});
+    }
     {
         QSignalBlocker blocker(ui->floorTable);   // showSlots() is called once below instead
-        fillTable(ui->floorTable, floorsByLot.value(currentLotId()));
+        fillTable(ui->floorTable, rows, currentFloorId());
     }
     showSlots();
 }
 
 void MainWindow::showSlots()
 {
-    fillTable(ui->adminSlotTable, slotsByFloor.value(currentFloorKey()));
+    QList<QStringList> rows;
+    LotNode *lot = system->getLots().findLot(currentLotId().toStdString());
+    FloorNode *floor = lot ? lot->data.getFloors().findFloor(currentFloorId().toStdString()) : nullptr;
+    if (floor != nullptr) {
+        for (SlotNode *slot = floor->data.getSlots().getHead(); slot != nullptr; slot = slot->next)
+            rows.append({qs(slot->data.getSlotId()), qs(slot->data.getSlotType()),
+                         slot->data.getIsAvailable() ? "Yes" : "No"});
+    }
+    fillTable(ui->adminSlotTable, rows, cell(ui->adminSlotTable, ui->adminSlotTable->currentRow(), 0));
 }
 
-// Copy the floors / slots on screen back into the sample data.
-void MainWindow::saveFloors()
-{
-    floorsByLot[currentLotId()] = tableRows(ui->floorTable);
-}
-
-void MainWindow::saveSlots()
-{
-    slotsByFloor[currentFloorKey()] = tableRows(ui->adminSlotTable);
-}
-
-// The lot drop-down on Find & Book lists the lots from the Manage Lots table.
+// The lot drop-down on Find & Book lists the lots (the lot ID is kept as the item's data).
 void MainWindow::refreshLotCombo()
 {
-    const QString previous = ui->lotCombo->currentText();
+    const QString previous = ui->lotCombo->currentData().toString();
     {
         QSignalBlocker blocker(ui->lotCombo);
         ui->lotCombo->clear();
-        ui->lotCombo->addItem("All lots");
-        for (int row = 0; row < ui->lotTable->rowCount(); ++row)
-            ui->lotCombo->addItem(cell(ui->lotTable, row, 1));
-        const int index = ui->lotCombo->findText(previous);
+        ui->lotCombo->addItem("All lots", QString());
+        for (LotNode *lot = system->getLots().getHead(); lot != nullptr; lot = lot->next)
+            ui->lotCombo->addItem(qs(lot->data.getName()), qs(lot->data.getLotId()));
+        const int index = ui->lotCombo->findData(previous);
         ui->lotCombo->setCurrentIndex(index < 0 ? 0 : index);
     }
     updatePrice();
+}
+
+// Fills My Bookings (only the logged-in user's) and All Bookings, oldest or newest first as
+// chosen, and keeps the selected booking selected.
+void MainWindow::refreshBookings()
+{
+    auto show = [](QTableWidget *table, QComboBox *sortCombo, QList<QStringList> rows, bool dropUserColumn) {
+        const QString selectedId = cell(table, table->currentRow(), 0);
+        if (dropUserColumn)
+            for (QStringList &row : rows)
+                row.removeAt(1);   // My Bookings has no User column
+        if (sortCombo->currentIndex() == 1)   // the list is oldest first, so reverse it
+            std::reverse(rows.begin(), rows.end());
+        fillTable(table, rows, selectedId);
+    };
+
+    const User *user = system->getCurrentUser();
+    if (user != nullptr)
+        show(ui->bookingTable, ui->sortCombo, bookingRows(*system, user->getUserId()), true);
+    else
+        show(ui->bookingTable, ui->sortCombo, {}, true);
+    show(ui->allBookingTable, ui->allSortCombo, bookingRows(*system), false);
     updateReport();
 }
 
-// Lists the free slots that match the lot and type filters. Returns how many were found.
-// TODO: ParkingSystem::searchSlot also checks the start time and duration against bookings.
-int MainWindow::searchSlots()
+// ID of the booking selected in this table, or "" (with a message).
+QString MainWindow::selectedBookingId(QTableWidget *table)
 {
-    const QString lotFilter = ui->lotCombo->currentIndex() == 0 ? QString() : ui->lotCombo->currentText();
-    const QString typeFilter = ui->typeCombo->currentIndex() == 0 ? QString() : ui->typeCombo->currentText();
+    const int row = selectedRow(table, ui->statusbar);
+    return row < 0 ? QString() : cell(table, row, 0);
+}
+
+// Totals come from the bookings, like ParkingSystem::printSummaryReport:
+// revenue leaves out cancelled bookings, the per-lot count includes every booking.
+void MainWindow::updateReport()
+{
+    double revenue = 0;
+    int total = 0;
+    for (BookingNode *node = system->getBookings().getHead(); node != nullptr; node = node->next) {
+        ++total;
+        if (node->data.getStatus() != "CANCELLED")
+            revenue += node->data.getTotalPrice();
+    }
 
     QList<QStringList> rows;
-    for (int lotRow = 0; lotRow < ui->lotTable->rowCount(); ++lotRow) {
-        const QString lotId = cell(ui->lotTable, lotRow, 0);
-        const QString lotName = cell(ui->lotTable, lotRow, 1);
-        if (!lotFilter.isEmpty() && lotName != lotFilter)
+    for (LotNode *lot = system->getLots().getHead(); lot != nullptr; lot = lot->next) {
+        int count = 0;
+        double lotRevenue = 0;
+        for (BookingNode *node = system->getBookings().getHead(); node != nullptr; node = node->next) {
+            if (node->data.getLotId() != lot->data.getLotId())
+                continue;
+            ++count;
+            if (node->data.getStatus() != "CANCELLED")
+                lotRevenue += node->data.getTotalPrice();
+        }
+        rows.append({qs(lot->data.getName()), QString::number(count), money(lotRevenue)});
+    }
+
+    ui->totalBookingsLabel->setText(QString::number(total));
+    ui->revenueLabel->setText(money(revenue));
+    fillTable(ui->reportTable, rows);
+}
+
+// Lists the slots that are in service and free for the chosen start time and hours, filtered by
+// lot and type. Returns how many were found.
+int MainWindow::searchSlots()
+{
+    const std::string lotFilter = ui->lotCombo->currentData().toString().toStdString();
+    const QString typeFilter = ui->typeCombo->currentIndex() == 0 ? QString() : ui->typeCombo->currentText().toUpper();
+    const time_t start = toTime(ui->startEdit->dateTime());
+    const int hours = ui->hoursSpin->value();
+
+    QList<QStringList> rows;
+    QStringList keys;   // "lotId/floorId" of each row, needed to book it
+    for (LotNode *lot = system->getLots().getHead(); lot != nullptr; lot = lot->next) {
+        if (!lotFilter.empty() && lot->data.getLotId() != lotFilter)
             continue;
 
-        for (const QStringList &floor : floorsByLot.value(lotId))
-            for (const QStringList &slot : slotsByFloor.value(lotId + "/" + floor[0]))
-                if (slot[2] == "Yes" && (typeFilter.isEmpty() || slot[1] == typeFilter))
-                    rows.append({slot[0], lotName, floor[2], slot[1], "Free"});
+        FloorList &floors = lot->data.getFloors();
+        FloorNode *floor = floors.getHead();
+        for (int i = 0; i < floors.getCount(); ++i, floor = floor->next) {
+            for (SlotNode *slot = floor->data.getSlots().getHead(); slot != nullptr; slot = slot->next) {
+                const Slot &s = slot->data;
+                if (!s.getIsAvailable() || (!typeFilter.isEmpty() && qs(s.getSlotType()) != typeFilter))
+                    continue;
+                if (!system->isSlotAvailable(s.getSlotId(), start, hours))
+                    continue;
+                rows.append({qs(s.getSlotId()), qs(lot->data.getName()), qs(floor->data.getFloorName()),
+                             qs(s.getSlotType()), "Free"});
+                keys << qs(lot->data.getLotId()) + "/" + qs(floor->data.getFloorId());
+            }
+        }
     }
 
     fillTable(ui->slotTable, rows);
+    for (int row = 0; row < keys.size(); ++row)
+        ui->slotTable->item(row, 0)->setData(SLOT_KEY_ROLE, keys[row]);
     updatePrice();
     return rows.size();
 }
@@ -458,32 +458,125 @@ int MainWindow::searchSlots()
 // Price for the chosen hours, using the rates of the selected slot's lot (or the lot in the drop-down).
 void MainWindow::updatePrice()
 {
-    QString lotName = cell(ui->slotTable, ui->slotTable->currentRow(), 1);
-    if (lotName.isEmpty())
-        lotName = ui->lotCombo->currentText();
+    const int row = ui->slotTable->currentRow();
+    const QTableWidgetItem *item = row < 0 ? nullptr : ui->slotTable->item(row, 0);
+    std::string lotId = item ? item->data(SLOT_KEY_ROLE).toString().section('/', 0, 0).toStdString() : std::string();
+    if (lotId.empty())
+        lotId = ui->lotCombo->currentData().toString().toStdString();
 
-    double hourly = 1.00, daily = 15.00, weekly = 80.00;   // ParkingSystem defaults
-    for (int row = 0; row < ui->lotTable->rowCount(); ++row) {
-        if (cell(ui->lotTable, row, 1) == lotName) {
-            hourly = parseMoney(cell(ui->lotTable, row, 3));
-            daily = parseMoney(cell(ui->lotTable, row, 4));
-            weekly = parseMoney(cell(ui->lotTable, row, 5));
-        }
+    const int hours = ui->hoursSpin->value();
+    double price = system->calculatePrice(hours);   // default rates when no lot is chosen
+    if (LotNode *lot = lotId.empty() ? nullptr : system->getLots().findLot(lotId))
+        price = system->calculatePrice(hours, lot->data.getHourlyRate(), lot->data.getDailyRate(),
+                                       lot->data.getWeeklyRate());
+    ui->priceLabel->setText("Price: " + money(price));
+}
+
+// ---- Booking actions ----
+
+void MainWindow::bookSelectedSlot()
+{
+    const int row = selectedRow(ui->slotTable, ui->statusbar);
+    if (row < 0)
+        return;
+    const QString plate = ui->plateEdit->text().trimmed();
+    if (plate.isEmpty()) {
+        ui->statusbar->showMessage("Enter the license plate first", 3000);
+        return;
     }
-    ui->priceLabel->setText("Price: " + money(calculatePrice(ui->hoursSpin->value(), hourly, daily, weekly)));
+
+    const QString key = ui->slotTable->item(row, 0)->data(SLOT_KEY_ROLE).toString();
+    const QString slotId = cell(ui->slotTable, row, 0);
+    const bool booked = system->bookSlot(key.section('/', 0, 0).toStdString(), key.section('/', 1, 1).toStdString(),
+                                         slotId.toStdString(), plate.toStdString(),
+                                         toTime(ui->startEdit->dateTime()), ui->hoursSpin->value());
+    if (!booked) {
+        warn(this, "The booking failed. The slot may be taken for that time, the start time may be in the past, "
+                   "or the plate may contain a comma.");
+        searchSlots();
+        return;
+    }
+
+    const BookingNode *newest = system->getBookings().getTail();   // the booking just made
+    ui->statusbar->showMessage("Booked " + qs(newest->data.getBookingId()) + " for "
+                                   + money(newest->data.getTotalPrice()), 5000);
+    searchSlots();
+    refreshBookings();
+}
+
+void MainWindow::checkInSelected(QTableWidget *table)
+{
+    const QString id = selectedBookingId(table);
+    if (id.isEmpty())
+        return;
+    if (system->checkIn(id.toStdString(), time(nullptr)))
+        ui->statusbar->showMessage("Checked in " + id, 4000);
+    else
+        warn(this, "Cannot check in: it is too early (check-in opens 15 minutes before the start), "
+                   "or the booking is not CONFIRMED.");
+    refreshBookings();
+}
+
+void MainWindow::checkOutSelected(QTableWidget *table)
+{
+    const QString id = selectedBookingId(table);
+    if (id.isEmpty())
+        return;
+    const double penalty = system->checkOut(id.toStdString(), time(nullptr));
+    if (penalty < 0)
+        warn(this, "Cannot check out: the booking is not ACTIVE (checked in).");
+    else
+        ui->statusbar->showMessage("Checked out " + id + ". Overstay penalty: " + money(penalty), 5000);
+    refreshBookings();
+    searchSlots();
+}
+
+void MainWindow::cancelSelectedBooking(QTableWidget *table)
+{
+    const QString id = selectedBookingId(table);
+    if (id.isEmpty())
+        return;
+    const BookingNode *node = system->getBookings().findBooking(id.toStdString());
+    if (node == nullptr || node->data.getStatus() != "CONFIRMED") {
+        ui->statusbar->showMessage("Only a CONFIRMED booking can be cancelled", 3000);
+        return;
+    }
+    if (!confirm(this, "Cancel booking", "Cancel booking " + id + "?"))
+        return;
+
+    // 100% refund if the start is 1 hour or more away, otherwise 50%
+    const double refund = system->cancelBooking(id.toStdString());
+    if (refund < 0)
+        warn(this, "The booking could not be cancelled.");
+    else
+        ui->statusbar->showMessage("Booking " + id + " cancelled. Refund: " + money(refund), 5000);
+    refreshBookings();
+    searchSlots();
+}
+
+void MainWindow::purgeBookings()
+{
+    if (!confirm(this, "Purge bookings", "Permanently delete all COMPLETED and CANCELLED bookings?"))
+        return;
+    const int removed = system->purgeOldBookings();
+    ui->statusbar->showMessage("Removed " + QString::number(removed) + " booking(s)", 4000);
+    refreshBookings();
 }
 
 // ---- Pop-up forms ----
-// For now OK only updates the tables on screen; nothing is saved.
-// Each comment names the ParkingSystem call that belongs there later.
 
 void MainWindow::showRegisterForm()
 {
-    FormDialog dialog("Create account", this);
+    // The very first account becomes the Admin, like the CLI
+    const bool first = system->getUsers().isEmpty();
+
+    FormDialog dialog(first ? "Create the first account (Admin)" : "Create account", this);
     QLineEdit *username = dialog.addText("Username", ui->usernameEdit->text());
     QLineEdit *password = dialog.addPassword("Password");
     QLineEdit *confirmPassword = dialog.addPassword("Confirm password");
     dialog.setCheck([=] {
+        if (system->getUsers().findByUsername(username->text().trimmed().toStdString()) != nullptr)
+            return QString("That username is taken.");
         if (password->text().length() < MIN_PASSWORD_LENGTH)
             return QString("Password must be at least %1 characters.").arg(MIN_PASSWORD_LENGTH);
         return password->text() == confirmPassword->text() ? QString() : QString("Passwords do not match.");
@@ -491,10 +584,15 @@ void MainWindow::showRegisterForm()
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // TODO: registerUser(username, password)
+    if (!system->registerUser(username->text().trimmed().toStdString(), password->text().toStdString(),
+                              first ? "ADMIN" : "USER")) {
+        warn(this, "The account could not be created.");
+        return;
+    }
     ui->usernameEdit->setText(username->text().trimmed());
     ui->passwordEdit->clear();
-    ui->statusbar->showMessage("Account form OK (placeholder, not saved)", 3000);
+    ui->statusbar->showMessage("Account created. You can log in now.", 4000);
+    refreshUsers();
 }
 
 void MainWindow::showLotForm(bool isNew)
@@ -503,32 +601,50 @@ void MainWindow::showLotForm(bool isNew)
     const int row = isNew ? -1 : selectedRow(table, ui->statusbar);
     if (!isNew && row < 0)
         return;
+    LotNode *existing = isNew ? nullptr : system->getLots().findLot(cell(table, row, 0).toStdString());
+    if (!isNew && existing == nullptr)
+        return;
 
     FormDialog dialog(isNew ? "Add parking lot" : "Edit parking lot", this);
     // The ID is generated (L01, L02, ...) and cannot be typed or changed.
-    // TODO: when connected, let ParkingSystem generate it, like nextUserId().
-    QLineEdit *id = dialog.addText("Lot ID", isNew ? nextId(firstColumn(table), "L", 2) : cell(table, row, 0));
+    QLineEdit *id = dialog.addText("Lot ID", isNew ? nextId(lotIds(*system), "L", 2) : cell(table, row, 0));
     id->setEnabled(false);
-    QLineEdit *name = dialog.addText("Name", cell(table, row, 1));
-    QLineEdit *location = dialog.addText("Location", cell(table, row, 2));
-    auto rate = [&](int column, double fallback) {
-        return isNew ? fallback : parseMoney(cell(table, row, column));
-    };
-    QDoubleSpinBox *hourly = dialog.addMoney("Hourly rate", rate(3, 1.00));
-    QDoubleSpinBox *daily = dialog.addMoney("Daily rate", rate(4, 15.00));
-    QDoubleSpinBox *weekly = dialog.addMoney("Weekly rate", rate(5, 80.00));
+    QLineEdit *name = dialog.addText("Name", isNew ? QString() : qs(existing->data.getName()));
+    QLineEdit *location = dialog.addText("Location", isNew ? QString() : qs(existing->data.getLocation()));
+    QDoubleSpinBox *hourly = dialog.addMoney("Hourly rate", isNew ? ParkingSystem::DEFAULT_HOURLY_RATE
+                                                                   : existing->data.getHourlyRate());
+    QDoubleSpinBox *daily = dialog.addMoney("Daily rate", isNew ? ParkingSystem::DEFAULT_DAILY_RATE
+                                                                 : existing->data.getDailyRate());
+    QDoubleSpinBox *weekly = dialog.addMoney("Weekly rate", isNew ? ParkingSystem::DEFAULT_WEEKLY_RATE
+                                                                   : existing->data.getWeeklyRate());
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // TODO: addLot(...) or updateLot(...)
-    writeRow(table, row, {id->text().trimmed(), name->text().trimmed(), location->text().trimmed(),
-                          money(hourly->value()), money(daily->value()), money(weekly->value())});
+    const std::string lotId = id->text().trimmed().toStdString();
+    bool ok;
+    if (isNew) {
+        ok = system->addLot(ParkingLot(lotId, name->text().trimmed().toStdString(),
+                                       location->text().trimmed().toStdString(), hourly->value(), daily->value(),
+                                       weekly->value()));
+        // Every new lot starts with a Ground floor so slots can be added right away (same as the CLI)
+        if (ok)
+            system->addFloor(lotId, Floor("F1", 1, "Ground"));
+    } else {
+        ok = system->updateLot(lotId, name->text().trimmed().toStdString(),
+                               location->text().trimmed().toStdString(), hourly->value(), daily->value(),
+                               weekly->value());
+    }
+    if (!ok)
+        warn(this, "The lot could not be saved. Check the values and that you are logged in as Admin.");
+    refreshLots();
     refreshLotCombo();
+    updateReport();
 }
 
 void MainWindow::showFloorForm(bool isNew)
 {
-    if (currentLotId().isEmpty()) {
+    LotNode *lot = system->getLots().findLot(currentLotId().toStdString());
+    if (lot == nullptr) {
         ui->statusbar->showMessage("Select a lot first", 3000);
         return;
     }
@@ -537,9 +653,13 @@ void MainWindow::showFloorForm(bool isNew)
     if (!isNew && row < 0)
         return;
 
+    QStringList floorIds;
+    for (int r = 0; r < table->rowCount(); ++r)
+        floorIds << cell(table, r, 0);
+
     FormDialog dialog(isNew ? "Add floor" : "Edit floor", this);
     // Generated (F1, F2, ...) like the lot ID.
-    QLineEdit *id = dialog.addText("Floor ID", isNew ? nextId(firstColumn(table), "F", 1) : cell(table, row, 0));
+    QLineEdit *id = dialog.addText("Floor ID", isNew ? nextId(floorIds, "F", 1) : cell(table, row, 0));
     id->setEnabled(false);
     QSpinBox *number = dialog.addNumber("Floor number", -10, 100,
                                         isNew ? table->rowCount() + 1 : cell(table, row, 1).toInt());
@@ -547,14 +667,29 @@ void MainWindow::showFloorForm(bool isNew)
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // TODO: addFloor(lotId, floor). ParkingSystem has no updateFloor yet.
-    writeRow(table, row, {id->text().trimmed(), QString::number(number->value()), name->text().trimmed()});
-    saveFloors();
+    const std::string floorId = id->text().trimmed().toStdString();
+    const std::string floorName = name->text().trimmed().toStdString();
+    if (isNew) {
+        if (!system->addFloor(lot->data.getLotId(), Floor(floorId, number->value(), floorName)))
+            warn(this, "The floor could not be added.");
+    } else {
+        // ParkingSystem has no updateFloor, so change the floor directly and save.
+        FloorNode *floor = lot->data.getFloors().findFloor(floorId);
+        if (floor != nullptr) {
+            floor->data.setFloorNumber(number->value());
+            floor->data.setFloorName(floorName);
+            system->save();
+        }
+    }
+    showFloors();
+    searchSlots();
 }
 
 void MainWindow::showSlotForm(bool isNew)
 {
-    if (currentFloorKey().isEmpty()) {
+    const std::string lotId = currentLotId().toStdString();
+    const std::string floorId = currentFloorId().toStdString();
+    if (floorId.empty()) {
         ui->statusbar->showMessage("Select a floor first", 3000);
         return;
     }
@@ -565,16 +700,27 @@ void MainWindow::showSlotForm(bool isNew)
 
     FormDialog dialog(isNew ? "Add slot" : "Edit slot", this);
     // Generated like the lot and floor IDs. Slot IDs are unique across all lots, so this looks at every slot.
-    QLineEdit *id = dialog.addText("Slot ID", isNew ? nextId(allSlotIds(), "S", 3) : cell(table, row, 0));
+    QLineEdit *id = dialog.addText("Slot ID", isNew ? nextId(allSlotIds(*system), "S", 3) : cell(table, row, 0));
     id->setEnabled(false);
-    QComboBox *type = dialog.addChoice("Type", {"Standard", "Compact", "EV", "VIP"}, cell(table, row, 1));
+    QComboBox *type = dialog.addChoice("Type", SLOT_TYPES, cell(table, row, 1));
     QCheckBox *available = dialog.addCheck("Available", isNew || cell(table, row, 2) == "Yes");
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // TODO: addSlot(lotId, floorId, slot) or updateSlot(slotId, type, isAvailable)
-    writeRow(table, row, {id->text().trimmed(), type->currentText(), available->isChecked() ? "Yes" : "No"});
-    saveSlots();
+    const std::string slotId = id->text().trimmed().toStdString();
+    const std::string slotType = type->currentText().toStdString();
+    bool ok;
+    if (isNew) {
+        Slot slot(slotId, slotType);
+        slot.setIsAvailable(available->isChecked());
+        ok = system->addSlot(lotId, floorId, slot);
+    } else {
+        ok = system->updateSlot(slotId, slotType, available->isChecked());
+    }
+    if (!ok)
+        warn(this, "The slot could not be saved.");
+    showFloors();   // the floor's slot counts are not shown, but this redraws the slot list too
+    searchSlots();
 }
 
 void MainWindow::showUserForm()
@@ -590,8 +736,11 @@ void MainWindow::showUserForm()
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // TODO: updateUser(userId, username, role)
-    writeRow(table, row, {cell(table, row, 0), username->text().trimmed(), role->currentText()});
+    if (!system->updateUser(cell(table, row, 0).toStdString(), username->text().trimmed().toStdString(),
+                            role->currentText().toStdString()))
+        warn(this, "The user could not be updated. The username may be taken, or you tried to remove your own "
+                   "Admin role.");
+    refreshUsers();
 }
 
 void MainWindow::showPasswordForm()
@@ -612,82 +761,65 @@ void MainWindow::showPasswordForm()
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // TODO: resetPassword(userId, newPassword)
-    ui->statusbar->showMessage("Password form OK for " + cell(table, row, 1) + " (placeholder, not saved)", 3000);
+    if (system->resetPassword(cell(table, row, 0).toStdString(), password->text().toStdString()))
+        ui->statusbar->showMessage("Password reset for " + cell(table, row, 1), 4000);
+    else
+        warn(this, "The password could not be reset.");
 }
 
 void MainWindow::showExtendForm(QTableWidget *table)
 {
-    const int index = bookingIndex(table);
-    if (index < 0)
+    const QString id = selectedBookingId(table);
+    if (id.isEmpty())
         return;
-
-    QStringList &booking = allBookings[index];
-    if (!isOpenStatus(booking[BK_STATUS])) {
-        ui->statusbar->showMessage("A " + booking[BK_STATUS] + " booking cannot be extended", 3000);
+    const BookingNode *node = system->getBookings().findBooking(id.toStdString());
+    if (node == nullptr)
+        return;
+    const QString status = qs(node->data.getStatus());
+    if (status != "CONFIRMED" && status != "ACTIVE") {
+        ui->statusbar->showMessage("A " + status + " booking cannot be extended", 3000);
         return;
     }
 
-    FormDialog dialog("Extend booking " + booking[BK_ID], this);
+    FormDialog dialog("Extend booking " + id, this);
     QSpinBox *extra = dialog.addNumber("Extra hours", 1, 720, 1);
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // TODO: extendBooking(bookingId, extraHours); it also recalculates the price
-    booking[BK_HOURS] = QString::number(booking[BK_HOURS].toInt() + extra->value());
+    // The backend re-checks that the slot is free and recalculates the price
+    if (system->extendBooking(id.toStdString(), extra->value()))
+        ui->statusbar->showMessage("Booking " + id + " extended", 4000);
+    else
+        warn(this, "The booking could not be extended: the slot is probably booked by someone else in that time.");
     refreshBookings();
+    searchSlots();
 }
 
 void MainWindow::showPlateForm(QTableWidget *table)
 {
-    const int index = bookingIndex(table);
-    if (index < 0)
+    const QString id = selectedBookingId(table);
+    if (id.isEmpty())
         return;
-
-    QStringList &booking = allBookings[index];
-    if (!isOpenStatus(booking[BK_STATUS])) {
-        ui->statusbar->showMessage("A " + booking[BK_STATUS] + " booking cannot change its plate", 3000);
+    const BookingNode *node = system->getBookings().findBooking(id.toStdString());
+    if (node == nullptr)
+        return;
+    const QString status = qs(node->data.getStatus());
+    if (status != "CONFIRMED" && status != "ACTIVE") {
+        ui->statusbar->showMessage("A " + status + " booking cannot change its plate", 3000);
         return;
     }
 
-    FormDialog dialog("Change plate for " + booking[BK_ID], this);
-    QLineEdit *plate = dialog.addText("License plate", booking[BK_PLATE]);
+    FormDialog dialog("Change plate for " + id, this);
+    QLineEdit *plate = dialog.addText("License plate", qs(node->data.getPlateNumber()));
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // TODO: updatePlate(bookingId, newPlate)
-    booking[BK_PLATE] = plate->text().trimmed();
+    if (!system->updatePlate(id.toStdString(), plate->text().trimmed().toStdString()))
+        warn(this, "The plate could not be changed.");
     refreshBookings();
 }
 
-// ---- Cancel and remove (each asks for confirmation first) ----
-
-void MainWindow::cancelSelectedBooking(QTableWidget *table)
-{
-    const int index = bookingIndex(table);
-    if (index < 0)
-        return;
-
-    QStringList &booking = allBookings[index];
-    if (booking[BK_STATUS] != "CONFIRMED") {
-        ui->statusbar->showMessage("Only a CONFIRMED booking can be cancelled", 3000);
-        return;
-    }
-    const QString bookingId = booking[BK_ID];
-    if (!confirm(this, "Cancel booking", "Cancel booking " + bookingId + "?"))
-        return;
-
-    // TODO: cancelBooking(bookingId) returns the refund. Same rule here:
-    // 100% if the start is 1 hour or more away, otherwise 50%.
-    const QDateTime start = QDateTime::fromString(booking[BK_START], "yyyy-MM-dd HH:mm");
-    const double hoursBeforeStart = QDateTime::currentDateTime().secsTo(start) / 3600.0;
-    const double price = parseMoney(booking[BK_PRICE]);
-    const double refund = hoursBeforeStart < 1.0 ? price * 0.5 : price;
-
-    booking[BK_STATUS] = "CANCELLED";
-    refreshBookings();
-    ui->statusbar->showMessage("Booking " + bookingId + " cancelled. Refund: " + money(refund), 5000);
-}
+// ---- Remove (each asks for confirmation first) ----
 
 void MainWindow::removeLot()
 {
@@ -695,27 +827,17 @@ void MainWindow::removeLot()
     if (row < 0)
         return;
 
-    const QString lotId = currentLotId();
-    QStringList slotIds;
-    for (const QStringList &floor : floorsByLot.value(lotId))
-        for (const QStringList &slot : slotsByFloor.value(lotId + "/" + floor[0]))
-            slotIds << slot[0];
-
-    // TODO: removeLot(lotId) applies the same active-booking rule
-    if (hasActiveBooking(slotIds)) {
+    const std::string lotId = currentLotId().toStdString();
+    if (system->getBookings().hasActiveBookingsForLot(lotId)) {
         ui->statusbar->showMessage("Cannot remove: the lot has active bookings", 4000);
         return;
     }
-    if (!confirm(this, "Remove lot", "Remove " + cell(ui->lotTable, row, 1)
-                                         + " with all of its floors and slots?"))
+    if (!confirm(this, "Remove lot", "Remove " + cell(ui->lotTable, row, 1) + " with all of its floors and slots?"))
         return;
 
-    for (const QStringList &floor : floorsByLot.value(lotId))
-        slotsByFloor.remove(lotId + "/" + floor[0]);
-    floorsByLot.remove(lotId);
-    ui->lotTable->removeRow(row);
-    showFloors();
-    refreshLotCombo();
+    if (!system->removeLot(lotId))
+        warn(this, "The lot could not be removed.");
+    refreshAll();
 }
 
 void MainWindow::removeFloor()
@@ -724,23 +846,19 @@ void MainWindow::removeFloor()
     if (row < 0)
         return;
 
-    const QString key = currentFloorKey();
-    QStringList slotIds;
-    for (const QStringList &slot : slotsByFloor.value(key))
-        slotIds << slot[0];
-
-    // TODO: removeFloor(lotId, floorId)
-    if (hasActiveBooking(slotIds)) {
+    const std::string lotId = currentLotId().toStdString();
+    const std::string floorId = currentFloorId().toStdString();
+    if (system->getBookings().hasActiveBookingsForFloor(lotId, floorId)) {
         ui->statusbar->showMessage("Cannot remove: the floor has active bookings", 4000);
         return;
     }
     if (!confirm(this, "Remove floor", "Remove " + cell(ui->floorTable, row, 2) + " with all of its slots?"))
         return;
 
-    slotsByFloor.remove(key);
-    ui->floorTable->removeRow(row);
-    saveFloors();
-    showSlots();
+    if (!system->removeFloor(lotId, floorId))
+        warn(this, "The floor could not be removed.");
+    showFloors();
+    searchSlots();
 }
 
 void MainWindow::removeSlot()
@@ -749,18 +867,18 @@ void MainWindow::removeSlot()
     if (row < 0)
         return;
 
-    const QString slotId = cell(ui->adminSlotTable, row, 0);
-
-    // TODO: removeSlot(lotId, floorId, slotId)
-    if (hasActiveBooking({slotId})) {
+    const std::string slotId = cell(ui->adminSlotTable, row, 0).toStdString();
+    if (system->getBookings().hasActiveBookingsForSlot(slotId)) {
         ui->statusbar->showMessage("Cannot remove: the slot has active bookings", 4000);
         return;
     }
-    if (!confirm(this, "Remove slot", "Remove slot " + slotId + "?"))
+    if (!confirm(this, "Remove slot", "Remove slot " + qs(slotId) + "?"))
         return;
 
-    ui->adminSlotTable->removeRow(row);
-    saveSlots();
+    if (!system->removeSlot(currentLotId().toStdString(), currentFloorId().toStdString(), slotId))
+        warn(this, "The slot could not be removed.");
+    showSlots();
+    searchSlots();
 }
 
 void MainWindow::removeUser()
@@ -769,15 +887,17 @@ void MainWindow::removeUser()
     if (row < 0)
         return;
 
-    const QString username = cell(ui->userTable, row, 1);
-
-    // TODO: removeUser(userId)
-    if (username.compare(loggedInUser, Qt::CaseInsensitive) == 0) {
+    const std::string userId = cell(ui->userTable, row, 0).toStdString();
+    const User *me = system->getCurrentUser();
+    if (me != nullptr && me->getUserId() == userId) {
         ui->statusbar->showMessage("You cannot remove the account you are logged in with", 4000);
         return;
     }
-    if (!confirm(this, "Remove user", "Remove user " + username + "?"))
+    if (!confirm(this, "Remove user", "Remove user " + cell(ui->userTable, row, 1) + "?"))
         return;
 
-    ui->userTable->removeRow(row);
+    if (!system->removeUser(userId))
+        warn(this, "The user could not be removed. They may still have active bookings.");
+    refreshUsers();
+    refreshBookings();
 }
