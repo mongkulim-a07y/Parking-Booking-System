@@ -8,14 +8,12 @@
 #include "../../include/ds/LotList.h"
 
 // ---------- Memory functions ----------
-// [Bou Kolheng] ----------------------------------------
 LotList::LotList() {
     head = nullptr;
     tail = nullptr;
     count = 0;
 }
 
-// [Bou Kolheng] ----------------------------------------
 LotList::LotList(const LotList& other) {
     head = nullptr;
     tail = nullptr;
@@ -27,7 +25,6 @@ LotList::LotList(const LotList& other) {
     }
 }
 
-// [Bou Kolheng] ----------------------------------------
 LotList& LotList::operator=(const LotList& other) {
     if (this != &other) {
         clear();
@@ -40,12 +37,10 @@ LotList& LotList::operator=(const LotList& other) {
     return *this;
 }
 
-// [Bou Kolheng] ----------------------------------------
 LotList::~LotList() {
     clear();
 }
 
-// [Bou Kolheng] ----------------------------------------
 void LotList::clear() {
     LotNode* cur = head;
     while (cur != nullptr) {
@@ -59,7 +54,6 @@ void LotList::clear() {
 }
 
 // ---------- Core operations ----------
-// [Bou Kolheng] ----------------------------------------
 void LotList::insertLot(const ParkingLot& item) {
     LotNode* node = new LotNode(item);
     if (head == nullptr) {
@@ -72,7 +66,6 @@ void LotList::insertLot(const ParkingLot& item) {
     count++;
 }
 
-// [Bou Kolheng] ----------------------------------------
 LotNode* LotList::findLot(const string& id) const {
     LotNode* cur = head;
     while (cur != nullptr) {
@@ -82,7 +75,6 @@ LotNode* LotList::findLot(const string& id) const {
     return nullptr;
 }
 
-// [Bou Kolheng] ----------------------------------------
 bool LotList::removeLot(const string& id) {
     LotNode* prev = nullptr;
     LotNode* cur = head;
@@ -102,7 +94,6 @@ bool LotList::removeLot(const string& id) {
 }
 
 // ---------- Display ----------
-// [Bou Kolheng] ----------------------------------------
 void LotList::displayAllLots() const {
     if (head == nullptr) {
         cout << "No parking lots." << endl;

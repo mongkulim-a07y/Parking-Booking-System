@@ -116,7 +116,6 @@ bool ParkingSystem::saveBookingCounter() const {
 // ===================== Authentication & roles (Bou Kolheng) =====================
 
 string ParkingSystem::generateSalt() {
-    // TODO (Bou Kolheng): return a random salt string
     static bool seeded = false;
     if (!seeded) {                  // seed the random generator only once
         srand((unsigned)time(nullptr));
@@ -134,7 +133,6 @@ string ParkingSystem::generateSalt() {
 // djb2 hash of (salt + password), repeated 1000 times to make guessing slower.
 // This is for coursework; real systems use a library such as bcrypt.
 string ParkingSystem::hashPassword(const string& password, const string& salt) {
-    // TODO (Bou Kolheng): return hash of (salt + password)
     const int ROUNDS = 1000;
     string text = salt + password;
     unsigned long long hash = 5381;
@@ -155,7 +153,6 @@ string ParkingSystem::hashPassword(const string& password, const string& salt) {
 }
 
 string ParkingSystem::nextUserId() const {
-    // TODO (Bou Kolheng): return the next free ID, e.g. "U004"
     int highest = 0;
     for (UserNode* cur = users.getHead(); cur != nullptr; cur = cur->next) {
         string id = cur->data.getUserId();
@@ -177,7 +174,6 @@ string ParkingSystem::nextUserId() const {
 }
 
 bool ParkingSystem::registerUser(const string& username, const string& password, const string& role) {
-    // TODO (Bou Kolheng)
     if (!isValidText(username)) return false;
     if ((int)password.length() < MIN_PASSWORD_LENGTH) return false;
     if (!isValidRole(role)) return false;
@@ -192,8 +188,6 @@ bool ParkingSystem::registerUser(const string& username, const string& password,
 }
 
 bool ParkingSystem::login(const string& username, const string& password) {
-    // TODO (Bou Kolheng): find user, compare hashPassword(password, salt) with stored hash,
-    // then set currentUser = &node->data
     UserNode* node = users.findByUsername(username);
     if (node == nullptr) return false;
 
@@ -214,7 +208,6 @@ User* ParkingSystem::getCurrentUser() const {
 
 // Admin only. A new salt is made every time, so the old hash is useless.
 bool ParkingSystem::resetPassword(const string& userId, const string& newPassword) {
-    // TODO (Bou Kolheng)
     if (!isAdminUser(currentUser)) return false;
     if ((int)newPassword.length() < MIN_PASSWORD_LENGTH) return false;
 
@@ -504,7 +497,6 @@ int ParkingSystem::purgeOldBookings() {
 // ===================== Admin: lots / floors / slots (Bou Kolheng) =====================
 
 bool ParkingSystem::addLot(const ParkingLot& lot) {
-    // TODO (Bou Kolheng): reject duplicate lot ID, insert, save
     if (!isAdminUser(currentUser)) return false;
     if (!isValidText(lot.getLotId()) || !isValidText(lot.getName()) || !isValidText(lot.getLocation())) {
         return false;
@@ -519,7 +511,6 @@ bool ParkingSystem::addLot(const ParkingLot& lot) {
 
 bool ParkingSystem::updateLot(const string& lotId, const string& name, const string& location,
                               double hourlyRate, double dailyRate, double weeklyRate) {
-    // TODO (Bou Kolheng): find lot, call the validated setters, return false if any setter rejects, save
     if (!isAdminUser(currentUser)) return false;
 
     LotNode* node = lots.findLot(lotId);
@@ -541,7 +532,6 @@ bool ParkingSystem::updateLot(const string& lotId, const string& name, const str
 }
 
 bool ParkingSystem::removeLot(const string& lotId) {
-    // TODO (Bou Kolheng): block if bookings.hasActiveBookingsForLot(lotId), else remove and save
     if (!isAdminUser(currentUser)) return false;
     if (bookings.hasActiveBookingsForLot(lotId)) return false;     // deletion integrity
     if (!lots.removeLot(lotId)) return false;
@@ -551,7 +541,6 @@ bool ParkingSystem::removeLot(const string& lotId) {
 }
 
 bool ParkingSystem::addFloor(const string& lotId, const Floor& floor) {
-    // TODO (Bou Kolheng)
     if (!isAdminUser(currentUser)) return false;
     if (!isValidText(floor.getFloorId())) return false;
 
@@ -567,7 +556,6 @@ bool ParkingSystem::addFloor(const string& lotId, const Floor& floor) {
 }
 
 bool ParkingSystem::removeFloor(const string& lotId, const string& floorId) {
-    // TODO (Bou Kolheng): block if bookings.hasActiveBookingsForFloor(lotId, floorId), else remove and save
     if (!isAdminUser(currentUser)) return false;
 
     LotNode* lot = lots.findLot(lotId);
@@ -580,7 +568,6 @@ bool ParkingSystem::removeFloor(const string& lotId, const string& floorId) {
 }
 
 bool ParkingSystem::addSlot(const string& lotId, const string& floorId, const Slot& slot) {
-    // TODO (Bou Kolheng): reject if searchSlot(slot.getSlotId()) already exists (IDs must be unique)
     if (!isAdminUser(currentUser)) return false;
     if (!isValidText(slot.getSlotId()) || !isValidSlotType(slot.getSlotType())) return false;
     if (searchSlot(slot.getSlotId()) != nullptr) return false;     // ID used anywhere already
@@ -597,7 +584,6 @@ bool ParkingSystem::addSlot(const string& lotId, const string& floorId, const Sl
 
 // isAvailable = false means "out of service": new bookings are blocked, existing bookings stay.
 bool ParkingSystem::updateSlot(const string& slotId, const string& slotType, bool isAvailable) {
-    // TODO (Bou Kolheng): searchSlot(slotId), check slotType is valid, set type + availability, save
     if (!isAdminUser(currentUser)) return false;
     if (!isValidSlotType(slotType)) return false;
 
@@ -611,7 +597,6 @@ bool ParkingSystem::updateSlot(const string& slotId, const string& slotType, boo
 }
 
 bool ParkingSystem::removeSlot(const string& lotId, const string& floorId, const string& slotId) {
-    // TODO (Bou Kolheng): block if bookings.hasActiveBookingsForSlot(slotId), else remove and save
     if (!isAdminUser(currentUser)) return false;
 
     LotNode* lot = lots.findLot(lotId);
@@ -628,7 +613,6 @@ bool ParkingSystem::removeSlot(const string& lotId, const string& floorId, const
 // ===================== Admin: users & reports (Bou Kolheng) =====================
 
 bool ParkingSystem::updateUser(const string& userId, const string& newUsername, const string& newRole) {
-    // TODO (Bou Kolheng): reject duplicate/empty username and invalid role; Admin cannot demote themself
     if (!isAdminUser(currentUser)) return false;
     if (!isValidText(newUsername) || !isValidRole(newRole)) return false;
 
@@ -647,7 +631,6 @@ bool ParkingSystem::updateUser(const string& userId, const string& newUsername, 
 }
 
 bool ParkingSystem::removeUser(const string& userId) {
-    // TODO (Bou Kolheng)
     if (!isAdminUser(currentUser)) return false;
     if (currentUser->getUserId() == userId) return false;   // currentUser would point to deleted memory
 
@@ -665,7 +648,6 @@ bool ParkingSystem::removeUser(const string& userId) {
 }
 
 void ParkingSystem::printSummaryReport() const {
-    // TODO (Bou Kolheng): total bookings, revenue, bookings per lot
     int confirmed = 0, active = 0, completed = 0, cancelled = 0;
     double revenue = 0.0;
 

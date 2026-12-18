@@ -6,7 +6,6 @@ FloorList::FloorList() {
     count = 0;
 }
 
-// [Bou Kolheng] ----------------------------------------
 FloorList::FloorList(const FloorList& other) {
     tail = nullptr;
     count = 0;
@@ -17,7 +16,6 @@ FloorList::FloorList(const FloorList& other) {
     }
 }
 
-// [Bou Kolheng] ----------------------------------------
 FloorList& FloorList::operator=(const FloorList& other) {
     if (this != &other) {
         clear();
@@ -30,12 +28,10 @@ FloorList& FloorList::operator=(const FloorList& other) {
     return *this;
 }
 
-// [Bou Kolheng] ----------------------------------------
 FloorList::~FloorList() {
     clear();
 }
 
-// [Bou Kolheng] ----------------------------------------
 void FloorList::clear() {
     FloorNode* cur = getHead();
     int n = count;
@@ -49,7 +45,6 @@ void FloorList::clear() {
 }
 
 // ---------- Core operations ----------
-// [Bou Kolheng] ----------------------------------------
 void FloorList::insertFloor(const Floor& floor) {
     FloorNode* node = new FloorNode(floor);
     if (tail == nullptr) {
@@ -64,7 +59,6 @@ void FloorList::insertFloor(const Floor& floor) {
 }
 
 // FIX 2: added const to match the declaration in FloorList.h
-// [Bou Kolheng] ----------------------------------------
 FloorNode* FloorList::findFloor(const string& floorId) const {
     FloorNode* cur = getHead();
     for (int i = 0; i < count; i++) {
@@ -74,7 +68,6 @@ FloorNode* FloorList::findFloor(const string& floorId) const {
     return nullptr;
 }
 
-// [Bou Kolheng] ----------------------------------------
 bool FloorList::removeFloor(const string& floorId) {
     if (tail == nullptr) return false;
 
@@ -100,14 +93,12 @@ bool FloorList::removeFloor(const string& floorId) {
 
 // ---------- Circular navigation ----------
 // From the last floor this gives the first floor.
-// [Bou Kolheng] ----------------------------------------
 FloorNode* FloorList::getNextFloor(FloorNode* current) const {
     if (current == nullptr) return nullptr;
     return current->next;
 }
 
 // From the first floor this gives the last floor.
-// [Bou Kolheng] ----------------------------------------
 FloorNode* FloorList::getPrevFloor(FloorNode* current) const {
     if (current == nullptr) return nullptr;
     FloorNode* cur = current;
@@ -116,7 +107,6 @@ FloorNode* FloorList::getPrevFloor(FloorNode* current) const {
 }
 
 // ---------- Display ----------
-// [Bou Kolheng] ----------------------------------------
 void FloorList::displayAllFloor() const {
     if (tail == nullptr) {
         cout << "No floors." << endl;
@@ -130,7 +120,6 @@ void FloorList::displayAllFloor() const {
 }
 
 // ---------- Getters ----------
-// [Bou Kolheng] ----------------------------------------
 FloorNode* FloorList::getHead() const {
     return tail == nullptr ? nullptr : tail->next;
 }
