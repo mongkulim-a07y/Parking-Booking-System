@@ -248,6 +248,42 @@ void browseLot(ParkingSystem& system) {
     system.searchSlot(lot->data.getLotId(), type);
 }
 
+// Walks through the floors of a lot one at a time. The floors form a circular list, so
+// "next" on the last floor goes back to the first and "previous" on the first goes to the last.
+void browseFloors(ParkingSystem& system) {
+    cout << "\n-- Browse floors --\n";
+    LotNode* lot = pickLot(system);
+    if (lot == nullptr) return;
+    FloorList& floors = lot->data.getFloors();
+    if (floors.isEmpty()) {
+        cout << "  This lot has no floors yet.\n";
+        return;
+    }
+
+    const char* const items[] = {"Next floor", "Previous floor"};
+    FloorNode* current = floors.getHead();
+    int position = 1;
+    while (true) {
+        cout << "\nFloor " << position << " of " << floors.getCount() << ":\n";
+        current->data.display();
+        if (current->data.getSlots().isEmpty()) cout << "  (no slots on this floor)\n";
+        else current->data.getSlots().displayAllSlots();
+
+        int choice = chooseMenu("Floors", items, 2);
+        if (choice == 0) return;
+        if (choice == 1) {
+            current = floors.getNextFloor(current);
+            position = (position % floors.getCount()) + 1;
+            if (position == 1 && floors.getCount() > 1) cout << "  (after the last floor, back to the first)\n";
+        } else {
+            current = floors.getPrevFloor(current);
+            position = (position == 1) ? floors.getCount() : position - 1;
+            if (position == floors.getCount() && floors.getCount() > 1)
+                cout << "  (before the first floor, round to the last)\n";
+        }
+    }
+}
+
 void bookDirectly(ParkingSystem& system) {
     cout << "\n-- Book a slot --\n";
     time_t start = readTime("Start time");
@@ -256,12 +292,14 @@ void bookDirectly(ParkingSystem& system) {
 }
 
 void searchMenu(ParkingSystem& system) {
-    const char* const items[] = {"Find free slots by type and time", "Browse a lot's slots", "Book a slot directly"};
+    const char* const items[] = {"Find free slots by type and time", "Browse a lot's slots",
+                                 "Browse floors (next / previous)", "Book a slot directly"};
     while (true) {
-        int choice = chooseMenu("Search & Book", items, 3);
+        int choice = chooseMenu("Search & Book", items, 4);
         if (choice == 0) return;
         if (choice == 1) searchAndBook(system);
         else if (choice == 2) browseLot(system);
+        else if (choice == 3) browseFloors(system);
         else bookDirectly(system);
     }
 }
