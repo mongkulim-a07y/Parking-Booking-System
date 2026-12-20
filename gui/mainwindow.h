@@ -42,6 +42,8 @@ private:
     QString selectedBookingId(QTableWidget *table);
     int searchSlots();
     void updatePrice();
+    int totalHours() const;     // number in hoursSpin converted to hours (daily x 24, weekly x 168)
+    void unitChanged();         // Hourly/Daily/Weekly changed: set the limit of hoursSpin
 
     // Pop-up forms. isNew: true for Add, false for Edit of the selected row.
     void showRegisterForm();

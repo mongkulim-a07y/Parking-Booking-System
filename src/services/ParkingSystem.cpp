@@ -228,33 +228,21 @@ double ParkingSystem::calculatePrice(int hours) const {
     return calculatePrice(hours, DEFAULT_HOURLY_RATE, DEFAULT_DAILY_RATE, DEFAULT_WEEKLY_RATE);
 }
 
-// Charges the cheapest mix of weeks, days and hours.
+// Splits the hours into whole weeks, whole days and leftover hours, and charges each at its own rate.
+// There is no "cheapest mix" rule.
 //   Example (1.00 / 15.00 / 80.00):
-//     3 h   -> 3 x 1.00                       = 3.00
-//     20 h  -> 20 x 1.00 = 20.00, but 1 day   = 15.00   (day is cheaper)
-//     30 h  -> 1 day + 6 h                    = 21.00
-//     6 d   -> 6 x 15.00 = 90.00, but 1 week  = 80.00   (week is cheaper)
+//     23 h  -> 23 x 1.00                      = 23.00
+//     24 h  -> 1 day                          = 15.00
+//     30 h  -> 1 day + 6 h = 15.00 + 6.00     = 21.00
+//     192 h -> 1 week + 1 day = 80.00 + 15.00 = 95.00
 double ParkingSystem::calculatePrice(int hours, double hourlyRate, double dailyRate, double weeklyRate) const {
     if (hours <= 0) return 0.0;
 
     int weeks = hours / 168;            // 168 hours in a week
-    int remaining = hours % 168;
-    int days = remaining / 24;
-    int extraHours = remaining % 24;
+    int days = (hours % 168) / 24;      // whole days left after the weeks
+    int extraHours = (hours % 168) % 24;
 
-    // Leftover hours: pay per hour, or one more day if that is cheaper
-    double hourPart = extraHours * hourlyRate;
-    if (extraHours > 0 && dailyRate < hourPart) {
-        hourPart = dailyRate;
-    }
-
-    // Leftover days + hours: pay that, or one more week if that is cheaper
-    double dayPart = days * dailyRate + hourPart;
-    if ((days > 0 || extraHours > 0) && weeklyRate < dayPart) {
-        dayPart = weeklyRate;
-    }
-
-    return weeks * weeklyRate + dayPart;
+    return weeks * weeklyRate + days * dailyRate + extraHours * hourlyRate;
 }
 
 // ===================== Slot search (method overloading) =====================
@@ -404,8 +392,9 @@ bool ParkingSystem::bookSlot(const string& lotId, const string& floorId, const s
     return true;
 }
 
-// Only the extra window [end, end + extraHours) needs to be free. The price is recalculated
-// for the whole new duration so long bookings still get the daily/weekly rate.
+// Only the extra window [end, end + extraHours) needs to be free. Only the extra hours are priced
+// (with the lot's rates, or the default rates if the lot is not found) and added to the old total.
+// The original booking is not recalculated.
 bool ParkingSystem::extendBooking(const string& bookingId, int extraHours) {
     BookingNode* node = bookings.findBooking(bookingId);
     if (node == nullptr || !canAccess(currentUser, node->data)) return false;
@@ -418,14 +407,14 @@ bool ParkingSystem::extendBooking(const string& bookingId, int extraHours) {
     if (!b.extendDuration(extraHours)) return false;
 
     LotNode* lot = lots.findLot(b.getLotId());
-    double newPrice;
+    double extensionPrice;
     if (lot != nullptr) {
         const ParkingLot& p = lot->data;
-        newPrice = calculatePrice(b.getDurationHours(), p.getHourlyRate(), p.getDailyRate(), p.getWeeklyRate());
+        extensionPrice = calculatePrice(extraHours, p.getHourlyRate(), p.getDailyRate(), p.getWeeklyRate());
     } else {
-        newPrice = calculatePrice(b.getDurationHours());
+        extensionPrice = calculatePrice(extraHours);
     }
-    b.setTotalPrice(newPrice);
+    b.setTotalPrice(b.getTotalPrice() + extensionPrice);
 
     save();
     return true;

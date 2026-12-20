@@ -13,7 +13,8 @@ These are the planned features; see [Status](#status) for what works today.
 - **Login & Register** for User and Admin roles, with per-user random salt and password hashing
 - **Parking lots, floors & slots:** Admin create/edit/delete, hourly/daily/weekly rates
 - **Search & book:** find free slots by time, duration and type (Standard, Compact, EV, VIP); double-booking is blocked
-- **My Bookings:** view oldest-first or newest-first, extend duration, change license plate, cancel with refund
+- **Pricing:** the user chooses Hourly (1-720 h), Daily (1-30 days) or Weekly (1-4 weeks). The hours are split into weeks, days and leftover hours, each charged at its own rate: `weeks x weekly + days x daily + hours x hourly`. There is no "cheapest mix" rule (with 1 / 15 / 80: 23 h = $23, 24 h = $15, 30 h = $21, 192 h = $95)
+- **My Bookings:** view oldest-first or newest-first, extend duration (only the extra hours are priced and added to the total), change license plate, cancel with refund
 - **Check-in / Check-out:** check in up to 15 minutes early; overstay penalty at check-out
 - **Admin reports:** total bookings, revenue, bookings per lot
 
@@ -69,7 +70,7 @@ Requires Qt 6 with the Widgets module and CMake 3.16 or newer (tested with Qt 6.
 The GUI uses the same backend and CSV files as the CLI (`data/`), so accounts, lots and bookings are shared between them. To use another folder, set the `PARKING_DATA_DIR` environment variable before starting it.
 
 - Log in with a real account. On a fresh install, **Create account** makes the first account an Admin. Admins also see the All Bookings, Manage Lots, Users and Reports tabs. My Bookings shows only the logged-in user's bookings; All Bookings (admin) shows everyone's, with the same buttons.
-- Find & Book lists only the slots that are in service and free for the chosen start time and hours. The price comes from the lot's rates.
+- Find & Book lists only the slots that are in service and free for the chosen start time and duration (Hourly / Daily / Weekly drop-down next to the number). The price comes from the lot's rates. Extending asks for the same choice and shows the extension price and the new total.
 - Booking, extend, change plate, cancel (with refund), check in, check out and purge all go through `ParkingSystem` and are saved straight away.
 - New lots get a default Ground floor (F1). Lot, floor, slot and user IDs are generated.
 - All pop-up forms check their input. Remove and cancel ask for confirmation. Removing a lot, floor or slot is blocked while it has active bookings.

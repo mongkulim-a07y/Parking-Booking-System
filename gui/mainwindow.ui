@@ -283,7 +283,7 @@
                  <item>
                   <widget class="QLabel" name="hoursLabel">
                    <property name="text">
-                    <string>Hours</string>
+                    <string>Duration</string>
                    </property>
                   </widget>
                  </item>
@@ -298,6 +298,25 @@
                    <property name="value">
                     <number>2</number>
                    </property>
+                  </widget>
+                 </item>
+                 <item>
+                  <widget class="QComboBox" name="unitCombo">
+                   <item>
+                    <property name="text">
+                     <string>Hourly</string>
+                    </property>
+                   </item>
+                   <item>
+                    <property name="text">
+                     <string>Daily</string>
+                    </property>
+                   </item>
+                   <item>
+                    <property name="text">
+                     <string>Weekly</string>
+                    </property>
+                   </item>
                   </widget>
                  </item>
                  <item>

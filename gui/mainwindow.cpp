@@ -182,6 +182,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(ui->bookButton, &QPushButton::clicked, this, &MainWindow::bookSelectedSlot);
     connect(ui->hoursSpin, &QSpinBox::valueChanged, this, &MainWindow::updatePrice);
+    connect(ui->unitCombo, &QComboBox::currentIndexChanged, this, &MainWindow::unitChanged);
     connect(ui->lotCombo, &QComboBox::currentIndexChanged, this, &MainWindow::updatePrice);
     connect(ui->slotTable, &QTableWidget::currentCellChanged, this, &MainWindow::updatePrice);
     connect(ui->tabs, &QTabWidget::currentChanged, this, [this](int index) {
@@ -424,7 +425,7 @@ int MainWindow::searchSlots()
     const std::string lotFilter = ui->lotCombo->currentData().toString().toStdString();
     const QString typeFilter = ui->typeCombo->currentIndex() == 0 ? QString() : ui->typeCombo->currentText().toUpper();
     const time_t start = toTime(ui->startEdit->dateTime());
-    const int hours = ui->hoursSpin->value();
+    const int hours = totalHours();
 
     QList<QStringList> rows;
     QStringList keys;   // "lotId/floorId" of each row, needed to book it
@@ -464,12 +465,37 @@ void MainWindow::updatePrice()
     if (lotId.empty())
         lotId = ui->lotCombo->currentData().toString().toStdString();
 
-    const int hours = ui->hoursSpin->value();
+    const int hours = totalHours();
     double price = system->calculatePrice(hours);   // default rates when no lot is chosen
     if (LotNode *lot = lotId.empty() ? nullptr : system->getLots().findLot(lotId))
         price = system->calculatePrice(hours, lot->data.getHourlyRate(), lot->data.getDailyRate(),
                                        lot->data.getWeeklyRate());
     ui->priceLabel->setText("Price: " + money(price));
+}
+
+// The unit is Hourly (1), Daily (24) or Weekly (168) hours. Limits: 720 hours, 30 days, 4 weeks.
+static int hoursPerUnit(int unitIndex)
+{
+    return unitIndex == 1 ? 24 : (unitIndex == 2 ? 168 : 1);
+}
+
+static int maxForUnit(int unitIndex)
+{
+    return unitIndex == 1 ? 30 : (unitIndex == 2 ? 4 : 720);
+}
+
+// One place that turns "number + unit" into hours, used by search, price and booking.
+int MainWindow::totalHours() const
+{
+    return ui->hoursSpin->value() * hoursPerUnit(ui->unitCombo->currentIndex());
+}
+
+// Changing the unit changes the limit; the number is cut down if it is now too big.
+// The price is updated here too, because the number may not change.
+void MainWindow::unitChanged()
+{
+    ui->hoursSpin->setMaximum(maxForUnit(ui->unitCombo->currentIndex()));
+    updatePrice();
 }
 
 // ---- Booking actions ----
@@ -489,7 +515,7 @@ void MainWindow::bookSelectedSlot()
     const QString slotId = cell(ui->slotTable, row, 0);
     const bool booked = system->bookSlot(key.section('/', 0, 0).toStdString(), key.section('/', 1, 1).toStdString(),
                                          slotId.toStdString(), plate.toStdString(),
-                                         toTime(ui->startEdit->dateTime()), ui->hoursSpin->value());
+                                         toTime(ui->startEdit->dateTime()), totalHours());
     if (!booked) {
         warn(this, "The booking failed. The slot may be taken for that time, the start time may be in the past, "
                    "or the plate may contain a comma.");
@@ -782,14 +808,23 @@ void MainWindow::showExtendForm(QTableWidget *table)
     }
 
     FormDialog dialog("Extend booking " + id, this);
-    QSpinBox *extra = dialog.addNumber("Extra hours", 1, 720, 1);
+    QComboBox *unit = dialog.addChoice("Charge by", {"Hourly", "Daily", "Weekly"}, "Hourly");
+    QSpinBox *extra = dialog.addNumber("Amount", 1, 720, 1);
+    // Same limits as Find & Book: 720 hours, 30 days, 4 weeks
+    connect(unit, &QComboBox::currentIndexChanged, &dialog, [unit, extra] {
+        extra->setMaximum(maxForUnit(unit->currentIndex()));
+    });
     if (dialog.exec() != QDialog::Accepted)
         return;
 
-    // The backend re-checks that the slot is free and recalculates the price
-    if (system->extendBooking(id.toStdString(), extra->value()))
-        ui->statusbar->showMessage("Booking " + id + " extended", 4000);
-    else
+    // The backend re-checks that the slot is free and adds the price of the extra hours to the total
+    const double oldTotal = node->data.getTotalPrice();
+    const int extraHours = extra->value() * hoursPerUnit(unit->currentIndex());
+    if (system->extendBooking(id.toStdString(), extraHours)) {
+        const double newTotal = node->data.getTotalPrice();
+        ui->statusbar->showMessage("Booking " + id + " extended. Extension price: " + money(newTotal - oldTotal)
+                                       + ", new total: " + money(newTotal), 8000);
+    } else
         warn(this, "The booking could not be extended: the slot is probably booked by someone else in that time.");
     refreshBookings();
     searchSlots();

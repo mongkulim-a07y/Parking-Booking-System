@@ -88,6 +88,16 @@ time_t readTime(const string& prompt) {
     }
 }
 
+// Asks Hourly / Daily / Weekly, then the amount, and returns the total in hours.
+// Limits: 1-720 hours, 1-30 days, 1-4 weeks (daily x 24, weekly x 168).
+int readDuration() {
+    cout << "Charge by:\n  1. Hourly\n  2. Daily\n  3. Weekly\n";
+    int mode = readInt("Choose: ", 1, 3);
+    if (mode == 1) return readInt("Number of hours (1-720): ", 1, 720);
+    if (mode == 2) return readInt("Number of days (1-30): ", 1, 30) * 24;
+    return readInt("Number of weeks (1-4): ", 1, 4) * 168;
+}
+
 // Prints the numbered items plus "0. <zeroLabel>" and returns the choice (0 to count).
 int chooseMenu(const string& title, const char* const items[], int count, const char* zeroLabel = "Back") {
     cout << "\n=== " << title << " ===\n";
@@ -234,7 +244,7 @@ void searchAndBook(ParkingSystem& system) {
     cout << "\n-- Find a free slot --\n";
     string type = chooseFrom("Slot type:", SLOT_TYPES, SLOT_TYPE_COUNT);
     time_t start = readTime("Start time");
-    int hours = readInt("Duration in hours: ", 1, 24 * 30);
+    int hours = readDuration();
 
     system.searchSlot(type, start, hours);
     if (readYesNo("Book one of these slots?")) bookSlotPrompt(system, start, hours);
@@ -287,7 +297,7 @@ void browseFloors(ParkingSystem& system) {
 void bookDirectly(ParkingSystem& system) {
     cout << "\n-- Book a slot --\n";
     time_t start = readTime("Start time");
-    int hours = readInt("Duration in hours: ", 1, 24 * 30);
+    int hours = readDuration();
     bookSlotPrompt(system, start, hours);
 }
 
@@ -320,9 +330,17 @@ void myBookingsMenu(ParkingSystem& system) {
             system.getBookings().displayNewestFirst(userId);
         } else if (choice == 3) {
             string id = readText("Booking ID: ");
-            int extra = readInt("Extra hours: ", 1, 24 * 30);
-            printResult(system.extendBooking(id, extra), "booking extended and price updated.",
-                        "not your booking, wrong status, or the slot is taken for the extra time.");
+            int extra = readDuration();
+            BookingNode* node = system.getBookings().findBooking(id);
+            double oldTotal = (node != nullptr) ? node->data.getTotalPrice() : 0.0;
+            if (system.extendBooking(id, extra)) {
+                double newTotal = node->data.getTotalPrice();
+                cout << "  OK: booking extended.\n"
+                     << "  Extension price: $" << fixed << setprecision(2) << (newTotal - oldTotal) << "\n"
+                     << "  New total:       $" << newTotal << "\n";
+            } else {
+                cout << "  Failed: not your booking, wrong status, or the slot is taken for the extra time.\n";
+            }
         } else if (choice == 4) {
             string id = readText("Booking ID: ");
             string plate = readText("New license plate: ");
