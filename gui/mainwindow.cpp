@@ -162,9 +162,9 @@ MainWindow::MainWindow(QWidget *parent)
 {
     ui->setupUi(this);
 
-    // Start one hour from now, on a whole minute (bookings are stored to the minute)
+    // Start at the next whole hour (bookings start on the hour, no minutes)
     QDateTime start = QDateTime::currentDateTime().addSecs(3600);
-    start.setTime(QTime(start.time().hour(), start.time().minute()));
+    start.setTime(QTime(start.time().hour(), 0));
     ui->startEdit->setDateTime(start);
 
     if (!system->load())

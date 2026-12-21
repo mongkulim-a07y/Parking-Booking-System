@@ -276,7 +276,7 @@
                     <bool>true</bool>
                    </property>
                    <property name="displayFormat">
-                    <string>yyyy-MM-dd HH:mm</string>
+                    <string>yyyy-MM-dd HH:00</string>
                    </property>
                   </widget>
                  </item>

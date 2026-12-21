@@ -83,8 +83,9 @@ bool readYesNo(const string& prompt) {
 time_t readTime(const string& prompt) {
     while (true) {
         time_t result = 0;
-        if (Booking::parseTime(readLine(prompt + " (YYYY-MM-DD HH:MM): "), result)) return result;
-        cout << "  Use the format YYYY-MM-DD HH:MM, for example 2026-12-20 09:00.\n";
+        // Only the hour is typed; minutes are always 00
+        if (Booking::parseTime(readLine(prompt + " (YYYY-MM-DD HH): ") + ":00", result)) return result;
+        cout << "  Use the format YYYY-MM-DD HH, for example 2026-12-25 09.\n";
     }
 }
 
